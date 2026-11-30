@@ -139,3 +139,9 @@ Feature: Reverified October 18 catalog follow-up
     And the perk "Avis President's Club Enrollment" active status in DB should be "false"
     When I activate the "IHG One Rewards Platinum Elite Status" perk
     Then the perk "IHG One Rewards Platinum Elite Status" active status in DB should be "true"
+
+  Scenario: Amex Platinum Oura Ring credit starts inactive until activated
+    Given I have added the "American Express Platinum" card
+    Then the perk "$200 Oura Ring Credit" active status in DB should be "false"
+    When I activate the "$200 Oura Ring Credit" perk
+    Then the perk "$200 Oura Ring Credit" active status in DB should be "true"

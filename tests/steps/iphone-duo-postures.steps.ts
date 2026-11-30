@@ -124,11 +124,18 @@ Then('pressing Tab and Shift+Tab should stay trapped inside the dialog', async f
 Then('the opening date and annual fee date fields should stack vertically', async function () {
   const openedInput = this.page.getByLabel('Opening Date', { exact: true });
   const feeInput = this.page.getByLabel('Next Annual Fee Date', { exact: true });
-  const openedBox = await openedInput.boundingBox();
-  const feeBox = await feeInput.boundingBox();
-  expect(openedBox).not.toBeNull();
-  expect(feeBox).not.toBeNull();
-  expect(feeBox!.y).toBeGreaterThan(openedBox!.y + openedBox!.height);
+  await expect(openedInput).toBeVisible();
+  await expect(feeInput).toBeVisible();
+
+  // Sample both inputs together so the dialog's slide animation cannot skew the comparison.
+  const { openedBottom, feeTop } = await openedInput.evaluate((opened) => {
+    const fee = opened.ownerDocument.querySelector('#edit-card-fee-date')!;
+    return {
+      openedBottom: opened.getBoundingClientRect().bottom,
+      feeTop: fee.getBoundingClientRect().top,
+    };
+  });
+  expect(feeTop).toBeGreaterThan(openedBottom);
 });
 
 When('I press Escape to close the modal', async function () {

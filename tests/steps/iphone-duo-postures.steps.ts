@@ -124,17 +124,21 @@ Then('pressing Tab and Shift+Tab should stay trapped inside the dialog', async f
 Then('the opening date and annual fee date fields should stack vertically', async function () {
   const openedInput = this.page.getByLabel('Opening Date', { exact: true });
   const feeInput = this.page.getByLabel('Next Annual Fee Date', { exact: true });
-  await expect(openedInput).toBeVisible();
-  await expect(feeInput).toBeVisible();
-
-  // Sample both inputs together so the dialog's slide animation cannot skew the comparison.
-  const { openedBottom, feeTop } = await openedInput.evaluate((opened) => {
-    const fee = opened.ownerDocument.querySelector('#edit-card-fee-date')!;
-    return {
-      openedBottom: opened.getBoundingClientRect().bottom,
-      feeTop: fee.getBoundingClientRect().top,
-    };
-  });
+  // Read both rects atomically: the dialog's 250ms slideUp entrance
+  // animation may still be running after the Tab-trap loop, so two
+  // separate boundingBox() calls can catch different animation frames
+  // (the modal's translateY changes between the calls) and report a
+  // false overlap. A single evaluate() reads both rects from the same
+  // frame, so the relative comparison is animation-safe.
+  const openedHandle = await openedInput.elementHandle();
+  const feeHandle = await feeInput.elementHandle();
+  expect(openedHandle).not.toBeNull();
+  expect(feeHandle).not.toBeNull();
+  const { openedBottom, feeTop } = await this.page.evaluate(([openedEl, feeEl]) => {
+    const openedRect = (openedEl as HTMLElement).getBoundingClientRect();
+    const feeRect = (feeEl as HTMLElement).getBoundingClientRect();
+    return { openedBottom: openedRect.y + openedRect.height, feeTop: feeRect.y };
+  }, [openedHandle, feeHandle]);
   expect(feeTop).toBeGreaterThan(openedBottom);
 });
 

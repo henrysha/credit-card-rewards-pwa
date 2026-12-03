@@ -1,16 +1,22 @@
 import { getCardTemplate } from '../db/helpers';
 import { churningRules } from '../db/seed-data';
-import type { UserCard } from '../db/types';
+import type { SignupBonus, UserCard } from '../db/types';
 import { useCurrentDate } from '../hooks/useCurrentDate';
 import { evaluateChurningRule, summarizeIssuerEligibility } from '../utils/churning';
 import { formatDateLabel, getLocalDateString } from '../utils/quarterly-rewards';
 
-export default function BankOfAmericaEligibility({ cards }: { cards: UserCard[] | undefined }) {
+export default function BankOfAmericaEligibility({
+  cards,
+  signupBonuses = [],
+}: {
+  cards: UserCard[] | undefined;
+  signupBonuses?: SignupBonus[];
+}) {
   const today = getLocalDateString(useCurrentDate());
   const rules = churningRules.filter(rule => rule.issuer === 'Bank of America');
   const ruleResults = rules.map(rule => ({
     rule,
-    result: cards ? evaluateChurningRule(rule, cards, today) : undefined,
+    result: cards ? evaluateChurningRule(rule, cards, today, signupBonuses) : undefined,
   }));
   const summary = cards
     ? summarizeIssuerEligibility(
@@ -19,20 +25,27 @@ export default function BankOfAmericaEligibility({ cards }: { cards: UserCard[] 
       )
     : undefined;
 
+  const summaryBadgeClass =
+    summary?.status === 'eligible'
+      ? 'badge-green'
+      : summary?.status === 'restricted'
+        ? 'badge-red'
+        : 'badge-warning';
+
   return (
     <section className="glass-card" aria-labelledby="boa-eligibility">
       <div className="flex justify-between items-center mb-md">
         <h3 id="boa-eligibility">Bank of America</h3>
         {summary && (
-          <span className={`badge ${summary.eligible ? 'badge-green' : 'badge-red'}`}>
+          <span className={`badge ${summaryBadgeClass}`}>
             {summary.badgeText}
           </span>
         )}
       </div>
 
-      {summary && !summary.eligible && summary.nextEligibleDate && (
+      {summary?.status === 'restricted' && summary.nextEligibleDate && (
         <div className="issuer-next-eligible mb-md">
-          Next eligible to apply: <strong>{formatDateLabel(summary.nextEligibleDate)}</strong>
+          Reported 2/3/4 personal limit clears: <strong>{formatDateLabel(summary.nextEligibleDate)}</strong>
         </div>
       )}
 

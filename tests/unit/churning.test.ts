@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { churningRules } from '../../src/db/seed-data';
-import type { UserCard } from '../../src/db/types';
+import type { SignupBonus, UserCard } from '../../src/db/types';
 import {
   addCalendarDays,
   addCalendarMonths,
@@ -22,6 +22,23 @@ function makeCard(
     openedDate,
     annualFeeDate: '2027-01-01',
     status: 'active',
+    ...overrides,
+  };
+}
+
+function makeBonus(
+  cardTemplateId: string,
+  overrides: Partial<SignupBonus> = {},
+): SignupBonus {
+  return {
+    cardId: 1,
+    cardTemplateId,
+    targetSpend: 4000,
+    currentSpend: 4000,
+    deadline: '2026-01-01',
+    bonusPoints: 75000,
+    bonusUnit: 'points',
+    completed: true,
     ...overrides,
   };
 }
@@ -84,12 +101,10 @@ describe('Chase rules', () => {
     assert.equal(blocked.nextEligibleDate, '2027-01-15');
     assert.match(blocked.eligibilityNote ?? '', /Jan 15, 2027/);
 
-    // One day before nextEligibleDate: still blocked
     const dayBefore = evaluateChurningRule(rule524, cards, '2027-01-14');
     assert.equal(dayBefore.status, 'restricted');
     assert.equal(dayBefore.currentCount, 5);
 
-    // On exact nextEligibleDate: eligible
     const onDate = evaluateChurningRule(rule524, cards, '2027-01-15');
     assert.equal(onDate.status, 'eligible');
     assert.equal(onDate.currentCount, 4);
@@ -108,7 +123,6 @@ describe('Chase rules', () => {
     const res = evaluateChurningRule(rule524, cards, '2026-12-03');
     assert.equal(res.status, 'restricted');
     assert.equal(res.currentCount, 6);
-    // 2nd oldest card (2025-04-20) must also drop off -> 2027-04-20
     assert.equal(res.nextEligibleDate, '2027-04-20');
     assert.equal(evaluateChase524(cards, '2027-04-19').blocked, true);
     assert.equal(evaluateChase524(cards, '2027-04-20').blocked, false);
@@ -136,8 +150,8 @@ describe('Chase rules', () => {
       makeCard('amex-gold', '2025-02-01'),
       makeCard('citi-custom-cash', '2025-03-01'),
       makeCard('capital-one-venture', '2025-04-01'),
-      makeCard('chase-ink-cash', '2025-05-01'), // business - excluded
-      makeCard('chase-freedom', '2025-01-01', { status: 'product-changed' }), // PC - excluded
+      makeCard('chase-ink-cash', '2025-05-01'),
+      makeCard('chase-freedom', '2025-01-01', { status: 'product-changed' }),
     ];
 
     const res = evaluateChurningRule(rule524, cards, '2026-02-27');
@@ -149,7 +163,33 @@ describe('Chase rules', () => {
     assert.equal(cleared.currentCount, 4);
   });
 
-  it('shows fallback instead of inaccurate date when a qualifying card has a missing opening date', () => {
+  it('flags incomplete-date state instead of green eligible when 4/24 + 1 missing-date personal card', () => {
+    const cards = [
+      makeCard('chase-sapphire-preferred', '2025-01-15'),
+      makeCard('chase-freedom-unlimited', '2025-03-10'),
+      makeCard('amex-gold', '2025-06-01'),
+      makeCard('citi-custom-cash', '2025-09-20'),
+      makeCard('bilt-blue', ''),
+    ];
+
+    const res = evaluateChurningRule(rule524, cards, '2026-12-03');
+    assert.equal(res.status, 'advisory');
+    assert.equal(res.currentCount, 4);
+    assert.equal(res.blocksIssuerApplications, true);
+    assert.equal(res.nextEligibleDate, undefined);
+    assert.match(res.eligibilityNote ?? '', /missing opening dates/i);
+
+    const chaseRules = churningRules.filter(r => r.issuer === 'Chase');
+    const summary = summarizeIssuerEligibility(
+      'Chase',
+      chaseRules.map(r => evaluateChurningRule(r, cards, '2026-12-03')),
+    );
+    assert.equal(summary.status, 'unknown');
+    assert.equal(summary.eligible, false);
+    assert.equal(summary.badgeText, 'Dates needed');
+  });
+
+  it('shows fallback instead of inaccurate date when 5/24 + 1 missing-date personal card', () => {
     const cards = [
       makeCard('chase-sapphire-preferred', '2025-01-15'),
       makeCard('chase-freedom-unlimited', '2025-03-10'),
@@ -193,7 +233,7 @@ describe('Chase rules', () => {
 });
 
 describe('Amex rules', () => {
-  it('evaluates 2/90 with exact 90-day math including 3 cards over limit', () => {
+  it('evaluates 2/90 with exact 90-day math including 3 cards over limit and missing dates', () => {
     const rule = getRule('amex-2-90');
     const twoCards = [
       makeCard('amex-blue-cash-everyday', '2026-10-01'),
@@ -201,7 +241,7 @@ describe('Amex rules', () => {
     ];
     const res2 = evaluateChurningRule(rule, twoCards, '2026-12-03');
     assert.equal(res2.status, 'restricted');
-    assert.equal(res2.nextEligibleDate, '2026-12-30'); // 2026-10-01 + 90 days
+    assert.equal(res2.nextEligibleDate, '2026-12-30');
     assert.equal(evaluateChurningRule(rule, twoCards, '2026-12-29').status, 'restricted');
     assert.equal(evaluateChurningRule(rule, twoCards, '2026-12-30').status, 'eligible');
 
@@ -210,7 +250,18 @@ describe('Amex rules', () => {
       makeCard('amex-delta-gold', '2026-11-20'),
     ];
     const res3 = evaluateChurningRule(rule, threeCards, '2026-12-03');
-    assert.equal(res3.nextEligibleDate, '2027-02-08'); // 2026-11-10 + 90 days
+    assert.equal(res3.nextEligibleDate, '2027-02-08');
+
+    const onePlusMissing = [
+      makeCard('amex-blue-cash-everyday', '2026-10-01'),
+      makeCard('amex-hilton-honors', ''),
+    ];
+    const unknownRes = evaluateChurningRule(rule, onePlusMissing, '2026-12-03');
+    assert.equal(unknownRes.status, 'advisory');
+    assert.equal(unknownRes.blocksIssuerApplications, true);
+    const summary = summarizeIssuerEligibility('Amex', [unknownRes]);
+    assert.equal(summary.status, 'unknown');
+    assert.equal(summary.eligible, false);
   });
 
   it('evaluates 1/5 concurrent active card cap with non-date fallback', () => {
@@ -227,7 +278,6 @@ describe('Amex rules', () => {
     assert.equal(res.nextEligibleDate, undefined);
     assert.match(res.eligibilityNote ?? '', /Close 1 Amex card/i);
 
-    // Closed Amex card does not count toward active cap
     const fourActiveOneClosed = [
       ...fiveActive.slice(0, 4),
       makeCard('amex-delta-gold', '2024-01-01', { status: 'closed', closedDate: '2025-01-01' }),
@@ -259,41 +309,75 @@ describe('Capital One, Citi, Bilt, and U.S. Bank rules', () => {
       makeCard('capital-one-venture-x', '2026-10-15'),
     ];
     const res2 = evaluateChurningRule(rule, twoCards, '2026-12-03');
-    // Must wait until BOTH drop off -> newest + 6 months
     assert.equal(res2.nextEligibleDate, '2027-04-15');
   });
 
-  it('evaluates Capital One 48-month Venture/Venture X bonus rule', () => {
+  it('evaluates Capital One 48-month rule only for earned bonuses and avoids definitive dates from opening/spend dates', () => {
     const rule = getRule('capital-one-48');
-    const res = evaluateChurningRule(
-      rule,
-      [makeCard('capital-one-venture-x', '2025-03-15')],
-      '2026-12-03',
-    );
-    assert.equal(res.status, 'restricted');
-    assert.equal(res.nextEligibleDate, '2029-03-15');
-    assert.match(res.eligibilityNote ?? '', /Mar 15, 2029/);
+    const cards = [makeCard('capital-one-venture-x', '2025-03-15')];
+
+    // No earned bonus -> no cooldown
+    const noBonus = evaluateChurningRule(rule, cards, '2026-12-03', [
+      makeBonus('capital-one-venture-x', { completed: false }),
+    ]);
+    assert.equal(noBonus.status, 'eligible');
+    assert.equal(noBonus.nextEligibleDate, undefined);
+
+    // Earned bonus with spend completion date -> advisory with uncertainty, no definitive nextEligibleDate
+    const earnedWithSpendDate = evaluateChurningRule(rule, cards, '2026-12-03', [
+      makeBonus('capital-one-venture-x', { completed: true, completedDate: '2025-06-10' }),
+    ]);
+    assert.equal(earnedWithSpendDate.status, 'advisory');
+    assert.equal(earnedWithSpendDate.nextEligibleDate, undefined);
+    assert.match(earnedWithSpendDate.eligibilityNote ?? '', /bonus receipt date/i);
+    assert.match(earnedWithSpendDate.eligibilityNote ?? '', /earliest ~Jun 10, 2029/i);
+
+    // Earned bonus without completion date -> advisory
+    const earnedNoDate = evaluateChurningRule(rule, cards, '2026-12-03', [
+      makeBonus('capital-one-venture-x', { completed: true, completedDate: undefined }),
+    ]);
+    assert.equal(earnedNoDate.status, 'advisory');
+    assert.equal(earnedNoDate.nextEligibleDate, undefined);
+    assert.match(earnedNoDate.eligibilityNote ?? '', /exact date not tracked/i);
   });
 
-  it('evaluates Citi 48-month rule and Strata Premier exception', () => {
+  it('evaluates Citi 48-month rule without asserting a blanket date across unrelated products', () => {
     const rule = getRule('citi-48');
-    const regular = evaluateChurningRule(rule, [makeCard('citi-custom-cash', '2025-05-01')], '2026-12-03');
-    assert.equal(regular.status, 'restricted');
-    assert.equal(regular.nextEligibleDate, '2029-05-01');
 
+    // Opened Citi Custom Cash with no earned bonus -> eligible (no blanket cooldown)
+    const noBonus = evaluateChurningRule(rule, [makeCard('citi-custom-cash', '2025-05-01')], '2026-12-03', []);
+    assert.equal(noBonus.status, 'eligible');
+    assert.equal(noBonus.nextEligibleDate, undefined);
+
+    // Earned Citi Custom Cash bonus -> informational product-specific advisory, no blanket nextEligibleDate
+    const earnedOther = evaluateChurningRule(
+      rule,
+      [makeCard('citi-custom-cash', '2025-05-01')],
+      '2026-12-03',
+      [makeBonus('citi-custom-cash', { completed: true, completedDate: '2025-07-15' })],
+    );
+    assert.equal(earnedOther.status, 'advisory');
+    assert.equal(earnedOther.nextEligibleDate, undefined);
+    assert.match(earnedOther.eligibilityNote ?? '', /Citi Custom Cash/);
+    assert.match(earnedOther.eligibilityNote ?? '', /bonus receipt date/i);
+
+    // Strata Premier held -> restricted with no reset date
     const strataOnly = evaluateChurningRule(rule, [makeCard('citi-strata-premier', '2020-01-01')], '2026-12-03');
     assert.equal(strataOnly.status, 'restricted');
     assert.equal(strataOnly.nextEligibleDate, undefined);
     assert.match(strataOnly.eligibilityNote ?? '', /no calendar reset date/i);
 
+    // Both Strata Premier + earned Double Cash bonus -> mentions both, no blanket nextEligibleDate
     const both = evaluateChurningRule(
       rule,
       [makeCard('citi-strata-premier', '2020-01-01'), makeCard('citi-double-cash', '2025-07-04')],
       '2026-12-03',
+      [makeBonus('citi-double-cash', { completed: true, completedDate: '2025-09-01' })],
     );
     assert.equal(both.status, 'restricted');
-    assert.equal(both.nextEligibleDate, '2029-07-04');
-    assert.match(both.eligibilityNote ?? '', /Strata Premier has no reset date/i);
+    assert.equal(both.nextEligibleDate, undefined);
+    assert.match(both.eligibilityNote ?? '', /Citi Double Cash/);
+    assert.match(both.eligibilityNote ?? '', /Citi Strata Premier/);
   });
 
   it('evaluates Bilt Card 2.0 and U.S. Bank SKYPASS non-date lifetime/family rules', () => {
@@ -311,7 +395,6 @@ describe('Capital One, Citi, Bilt, and U.S. Bank rules', () => {
 describe('Bank of America rules', () => {
   it('evaluates multi-window 2/3/4 and picks the latest binding date across blocking sub-windows', () => {
     const rule = getRule('boa-reported-2-3-4');
-    // Blocking BOTH 2/2 (Nov 1 -> Jan 1, 2027) AND 3/12 (Mar 1 -> Mar 1, 2027)
     const cards = [
       makeCard('boa-atmos-ascent', '2026-03-01'),
       makeCard('boa-atmos-summit', '2026-11-01'),
@@ -319,10 +402,18 @@ describe('Bank of America rules', () => {
     ];
     const res = evaluateChurningRule(rule, cards, '2026-12-03');
     assert.equal(res.status, 'restricted');
-    // Binding window is 3/12 (2027-03-01 > 2027-01-01)
     assert.equal(res.nextEligibleDate, '2027-03-01');
     assert.equal(evaluateChurningRule(rule, cards, '2027-02-28').status, 'restricted');
     assert.equal(evaluateChurningRule(rule, cards, '2027-03-01').status, 'eligible');
+  });
+
+  it('scopes Bank of America summary to reported 2/3/4 rather than blanket Eligible when Ascent is held', () => {
+    const cards = [makeCard('boa-atmos-ascent', '2020-01-01')];
+    const boaRules = churningRules.filter(r => r.issuer === 'Bank of America');
+    const results = boaRules.map(r => evaluateChurningRule(r, cards, '2026-12-03'));
+    const summary = summarizeIssuerEligibility('Bank of America', results);
+    assert.equal(summary.badgeText, 'Under reported 2/3/4');
+    assert.notEqual(summary.badgeText, 'Eligible');
   });
 
   it('evaluates 4/24 window and excludes BoA business cards from 2/3/4', () => {
@@ -332,14 +423,14 @@ describe('Bank of America rules', () => {
       makeCard('boa-atmos-summit', '2025-05-10'),
       makeCard('boa-atmos-ascent', '2026-01-10'),
       makeCard('boa-atmos-summit', '2026-06-10'),
-      makeCard('boa-atmos-business', '2026-11-20'), // business - excluded from 2/3/4
+      makeCard('boa-atmos-business', '2026-11-20'),
     ];
     const res = evaluateChurningRule(rule, cards, '2026-12-03');
     assert.equal(res.status, 'restricted');
     assert.equal(res.nextEligibleDate, '2027-02-10');
   });
 
-  it('evaluates Atmos Ascent, Atmos Summit, and Atmos Business rules', () => {
+  it('evaluates Atmos Ascent, Atmos Summit, and entity-qualified Atmos Business rules', () => {
     const ascentRule = getRule('boa-atmos-ascent-history');
     const ascentClosed = evaluateChurningRule(
       ascentRule,
@@ -356,16 +447,19 @@ describe('Bank of America rules', () => {
       [makeCard('boa-atmos-business', '2024-01-01', { status: 'closed', closedDate: '2025-06-15' })],
       '2026-12-03',
     );
-    assert.equal(bizClosed.status, 'restricted');
+    assert.equal(bizClosed.status, 'advisory');
     assert.equal(bizClosed.nextEligibleDate, '2027-06-15');
+    assert.match(bizClosed.eligibilityNote ?? '', /same business entity/i);
+    assert.match(bizClosed.eligibilityNote ?? '', /entity not tracked/i);
 
     const bizActive = evaluateChurningRule(
       bizRule,
       [makeCard('boa-atmos-business', '2025-01-01')],
       '2026-12-03',
     );
-    assert.equal(bizActive.status, 'restricted');
+    assert.equal(bizActive.status, 'advisory');
     assert.equal(bizActive.nextEligibleDate, undefined);
+    assert.match(bizActive.eligibilityNote ?? '', /same business entity/i);
 
     const summit = evaluateChurningRule(
       getRule('boa-atmos-summit-offer'),
@@ -389,6 +483,7 @@ describe('summarizeIssuerEligibility', () => {
     const amexRules = churningRules.filter(r => r.issuer === 'Amex');
     const results = amexRules.map(r => evaluateChurningRule(r, cards, '2026-12-03'));
     const summary = summarizeIssuerEligibility('Amex', results);
+    assert.equal(summary.status, 'restricted');
     assert.equal(summary.eligible, false);
     assert.equal(summary.nextEligibleDate, undefined);
     assert.match(summary.fallbackNote ?? '', /Close 1 Amex card/i);

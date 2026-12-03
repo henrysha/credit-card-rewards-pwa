@@ -1,5 +1,5 @@
 import { getCardTemplate } from '../db/helpers';
-import type { ChurningRule, UserCard } from '../db/types';
+import type { ChurningRule, SignupBonus, UserCard } from '../db/types';
 import {
   evaluateChurningRule,
   isValidCalendarDate,
@@ -12,6 +12,7 @@ interface IssuerEligibilityCardProps {
   issuer: string;
   rules: ChurningRule[];
   cards: UserCard[];
+  signupBonuses: SignupBonus[];
   today: string;
 }
 
@@ -19,6 +20,7 @@ export default function IssuerEligibilityCard({
   issuer,
   rules,
   cards,
+  signupBonuses,
   today,
 }: IssuerEligibilityCardProps) {
   const issuerCards = cards
@@ -36,23 +38,30 @@ export default function IssuerEligibilityCard({
   const lastCardMonths = lastCard ? localMonthsSince(lastCard.openedDate, today) : undefined;
   const ruleResults = rules.map(rule => ({
     rule,
-    result: evaluateChurningRule(rule, cards, today),
+    result: evaluateChurningRule(rule, cards, today, signupBonuses),
   }));
   const summary = summarizeIssuerEligibility(
     issuer,
     ruleResults.map(entry => entry.result),
   );
 
+  const summaryBadgeClass =
+    summary.status === 'eligible'
+      ? 'badge-green'
+      : summary.status === 'restricted'
+        ? 'badge-red'
+        : 'badge-warning';
+
   return (
     <section className="glass-card" aria-label={issuer}>
       <div className="flex justify-between items-center mb-md">
         <h3>{issuer}</h3>
-        <span className={`badge ${summary.eligible ? 'badge-green' : 'badge-red'}`}>
+        <span className={`badge ${summaryBadgeClass}`}>
           {summary.badgeText}
         </span>
       </div>
 
-      {!summary.eligible && summary.nextEligibleDate && (
+      {summary.status === 'restricted' && summary.nextEligibleDate && (
         <div className="issuer-next-eligible mb-md">
           Next eligible to apply: <strong>{formatDateLabel(summary.nextEligibleDate)}</strong>
         </div>

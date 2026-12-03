@@ -1,5 +1,5 @@
 import { cardTemplates } from '../db/seed-data';
-import type { CardTemplate, ChurningRule, UserCard } from '../db/types';
+import type { CardTemplate, ChurningRule, SignupBonus, UserCard } from '../db/types';
 import { formatDateLabel, getLocalDateString, parseDate } from './quarterly-rewards';
 
 export interface RollingWindowSpec {
@@ -43,11 +43,12 @@ export interface RuleEligibility {
   /** Optional count metadata for rolling or concurrent-card rules. */
   currentCount?: number;
   limit?: number;
-  /** Whether this rule blocks opening any new card from the issuer (vs. a product/bonus-only restriction). */
+  /** Whether this rule blocks or can block opening new cards from the issuer (vs. a product/bonus-only restriction). */
   blocksIssuerApplications?: boolean;
 }
 
 export interface IssuerEligibilitySummary {
+  status: 'eligible' | 'restricted' | 'unknown';
   eligible: boolean;
   badgeText: string;
   nextEligibleDate?: string;
@@ -244,6 +245,7 @@ export function evaluateChurningRule(
   rule: ChurningRule,
   cards: UserCard[],
   today: string,
+  signupBonuses: SignupBonus[] = [],
 ): RuleEligibility {
   switch (rule.id) {
     case 'chase-5-24': {
@@ -268,6 +270,8 @@ export function evaluateChurningRule(
           status: 'advisory',
           currentCount: res.count,
           limit: res.limit,
+          blocksIssuerApplications: true,
+          badgeText: 'Opening dates needed',
           eligibilityNote: 'Add missing opening dates to confirm 5/24 eligibility.',
         };
       }
@@ -384,6 +388,8 @@ export function evaluateChurningRule(
           status: 'advisory',
           currentCount: res.count,
           limit: res.limit,
+          blocksIssuerApplications: true,
+          badgeText: 'Opening dates needed',
           eligibilityNote: 'Add missing Amex opening dates to confirm 2/90 eligibility.',
         };
       }
@@ -408,7 +414,7 @@ export function evaluateChurningRule(
           currentCount: res.count,
           limit: res.limit,
           blocksIssuerApplications: true,
-          badgeText: `1/6 cooldown`,
+          badgeText: '1/6 cooldown',
           eligibilityNote: res.nextEligibleDate
             ? `Next eligible: ${formatDateLabel(res.nextEligibleDate)}`
             : 'Add missing Capital One opening dates to calculate next eligible date.',
@@ -420,6 +426,8 @@ export function evaluateChurningRule(
           status: 'advisory',
           currentCount: res.count,
           limit: res.limit,
+          blocksIssuerApplications: true,
+          badgeText: 'Opening dates needed',
           eligibilityNote: 'Add missing Capital One opening dates to confirm 1/6 eligibility.',
         };
       }
@@ -433,114 +441,116 @@ export function evaluateChurningRule(
 
     case 'capital-one-48': {
       const affected = rule.affectedCards ?? [];
-      const matching = cards.filter(c => affected.includes(c.cardTemplateId));
       const cooldown = rule.cooldownMonths ?? 48;
-      const productExpirations = new Map<string, string>();
-      let missingDateCount = 0;
-
-      for (const card of matching) {
-        if (!isValidCalendarDate(card.openedDate)) {
-          missingDateCount++;
-          continue;
-        }
-        if (card.openedDate > today) continue;
-        const expiresOn = addCalendarMonths(card.openedDate, cooldown);
-        if (expiresOn > today) {
-          const prev = productExpirations.get(card.cardTemplateId);
-          if (!prev || expiresOn > prev) {
-            productExpirations.set(card.cardTemplateId, expiresOn);
-          }
-        }
-      }
-
-      if (productExpirations.size === 0 && missingDateCount === 0) {
+      // Only consider products with an actually earned welcome bonus; opening a card
+      // without earning its bonus does not trigger the 48-month bonus receipt rule.
+      const earnedBonuses = signupBonuses.filter(
+        b => b.completed && affected.includes(b.cardTemplateId),
+      );
+      if (earnedBonuses.length === 0) {
         return { ruleId: rule.id, status: 'eligible' };
       }
-      if (missingDateCount > 0) {
-        return {
-          ruleId: rule.id,
-          status: productExpirations.size > 0 ? 'restricted' : 'advisory',
-          badgeText: productExpirations.size > 0 ? 'Bonus cooldown' : 'Opening date needed',
-          eligibilityNote: 'Add missing opening dates to calculate 48-month bonus eligibility date.',
-        };
+
+      // SignupBonus.completedDate tracks spend completion rather than the exact issuer
+      // bonus posting/receipt date, so surface a qualified advisory rather than asserting
+      // a definitive next-eligible date.
+      const productNotes: string[] = [];
+      for (const productId of affected) {
+        const bonusesForProduct = earnedBonuses.filter(b => b.cardTemplateId === productId);
+        if (bonusesForProduct.length === 0) continue;
+
+        const productName = getTemplate(productId)?.name ?? productId;
+        let latestCompleted: string | undefined;
+        let hasUnknownDate = false;
+
+        for (const bonus of bonusesForProduct) {
+          if (isValidCalendarDate(bonus.completedDate) && bonus.completedDate <= today) {
+            if (!latestCompleted || bonus.completedDate > latestCompleted) {
+              latestCompleted = bonus.completedDate;
+            }
+          } else {
+            hasUnknownDate = true;
+          }
+        }
+
+        if (latestCompleted) {
+          const earliestFromSpend = addCalendarMonths(latestCompleted, cooldown);
+          if (earliestFromSpend > today) {
+            productNotes.push(
+              `${productName} bonus spend completed ${formatDateLabel(latestCompleted)} — 48-month clock runs from bonus receipt date (earliest ~${formatDateLabel(earliestFromSpend)}; verify posting date)`,
+            );
+          } else if (hasUnknownDate) {
+            productNotes.push(
+              `${productName} welcome bonus earned — verify exact bonus receipt date for 48-month eligibility`,
+            );
+          }
+        } else if (hasUnknownDate) {
+          productNotes.push(
+            `${productName} welcome bonus earned — 48-month clock runs from bonus receipt date (exact date not tracked)`,
+          );
+        }
       }
 
-      const entries = [...productExpirations.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-      const latestDate = entries[entries.length - 1][1];
-      const note = entries.length === 1
-        ? `${getTemplate(entries[0][0])?.name ?? entries[0][0]} bonus next eligible: ${formatDateLabel(entries[0][1])}`
-        : `Next eligible: ${entries.map(([id, date]) => `${getTemplate(id)?.name ?? id} (${formatDateLabel(date)})`).join(', ')}`;
+      if (productNotes.length === 0) {
+        return { ruleId: rule.id, status: 'eligible' };
+      }
 
       return {
         ruleId: rule.id,
-        status: 'restricted',
-        nextEligibleDate: latestDate,
-        badgeText: 'Bonus cooldown',
-        eligibilityNote: note,
+        status: 'advisory',
+        badgeText: 'Bonus receipt date needed',
+        eligibilityNote: `${productNotes.join('. ')}.`,
       };
     }
 
     case 'citi-48': {
       const citiCards = cards.filter(c => getTemplate(c.cardTemplateId)?.issuer === 'Citi');
       const hasStrataPremier = citiCards.some(c => c.cardTemplateId === 'citi-strata-premier');
-      const otherCitiCards = citiCards.filter(c => c.cardTemplateId !== 'citi-strata-premier');
-      const cooldown = rule.cooldownMonths ?? 48;
 
-      let latestExpiration: string | undefined;
-      let missingDateCount = 0;
+      // Only track non-Strata-Premier products with an earned welcome bonus, and keep
+      // the rule informational because Citi's 48-month scope varies by product/family and
+      // runs from bonus receipt date (which is not tracked separately from spend completion).
+      const earnedOtherProductIds = [
+        ...new Set(
+          signupBonuses
+            .filter(b => {
+              if (!b.completed) return false;
+              const template = getTemplate(b.cardTemplateId);
+              return template?.issuer === 'Citi' && b.cardTemplateId !== 'citi-strata-premier';
+            })
+            .map(b => b.cardTemplateId),
+        ),
+      ];
 
-      for (const card of otherCitiCards) {
-        if (!isValidCalendarDate(card.openedDate)) {
-          missingDateCount++;
-          continue;
-        }
-        if (card.openedDate > today) continue;
-        const expiresOn = addCalendarMonths(card.openedDate, cooldown);
-        if (expiresOn > today && (!latestExpiration || expiresOn > latestExpiration)) {
-          latestExpiration = expiresOn;
-        }
-      }
-
-      if (!hasStrataPremier && !latestExpiration && missingDateCount === 0) {
+      if (!hasStrataPremier && earnedOtherProductIds.length === 0) {
         return { ruleId: rule.id, status: 'eligible' };
       }
 
-      if (missingDateCount > 0) {
-        return {
-          ruleId: rule.id,
-          status: latestExpiration || hasStrataPremier ? 'restricted' : 'advisory',
-          badgeText: 'Opening date needed',
-          eligibilityNote: hasStrataPremier
-            ? 'Add missing Citi opening dates to calculate 48-month eligibility. Citi Strata Premier has no reset date.'
-            : 'Add missing Citi opening dates to calculate 48-month eligibility date.',
-        };
-      }
+      const earnedProductNames = earnedOtherProductIds.map(id => getTemplate(id)?.name ?? id);
 
-      if (latestExpiration && hasStrataPremier) {
+      if (hasStrataPremier && earnedProductNames.length > 0) {
         return {
           ruleId: rule.id,
           status: 'restricted',
-          nextEligibleDate: latestExpiration,
-          badgeText: 'Bonus restricted',
-          eligibilityNote: `48-month bonus next eligible: ${formatDateLabel(latestExpiration)}. Citi Strata Premier has no reset date.`,
+          badgeText: 'Strata Premier restricted',
+          eligibilityNote: `Citi Strata Premier new-account bonus is unavailable for current or previous holders (no reset date). Earned bonus history on ${earnedProductNames.join(', ')} — 48-month eligibility varies by product/family and bonus receipt date.`,
         };
       }
 
-      if (latestExpiration) {
+      if (hasStrataPremier) {
         return {
           ruleId: rule.id,
           status: 'restricted',
-          nextEligibleDate: latestExpiration,
-          badgeText: '48-month cooldown',
-          eligibilityNote: `Next eligible: ${formatDateLabel(latestExpiration)}`,
+          badgeText: 'Strata Premier restricted',
+          eligibilityNote: 'Citi Strata Premier new-account bonus is unavailable for current or previous holders (no calendar reset date).',
         };
       }
 
       return {
         ruleId: rule.id,
-        status: 'restricted',
-        badgeText: 'Strata Premier restricted',
-        eligibilityNote: 'Citi Strata Premier new-account bonus is unavailable for current or previous holders (no calendar reset date).',
+        status: 'advisory',
+        badgeText: 'Product-specific 48mo rule',
+        eligibilityNote: `Earned bonus on ${earnedProductNames.join(', ')} — 48-month eligibility depends on product/family offer terms and actual bonus receipt date (exact date not tracked).`,
       };
     }
 
@@ -628,25 +638,27 @@ export function evaluateChurningRule(
       if (res.currentlyHeld) {
         return {
           ruleId: rule.id,
-          status: 'restricted',
-          badgeText: 'BoA business card held',
-          eligibilityNote: 'Close existing Bank of America business card to start the 24-month lookback (no calendar date yet).',
+          status: 'advisory',
+          badgeText: 'BoA business card held (verify entity)',
+          eligibilityNote: 'If for the same business entity, close the existing Bank of America business card to start the 24-month lookback (entity not tracked).',
         };
       }
       if (res.missingClosureDate) {
         return {
           ruleId: rule.id,
-          status: 'restricted',
-          badgeText: 'Closure date needed',
-          eligibilityNote: 'Add closure date on your closed Bank of America business card to calculate next eligible date.',
+          status: 'advisory',
+          badgeText: 'Business closure date needed',
+          eligibilityNote: 'If for the same business entity, add the closure date on your closed Bank of America business card to estimate the 24-month lookback.',
         };
       }
       return {
         ruleId: rule.id,
-        status: 'restricted',
+        status: 'advisory',
         nextEligibleDate: res.reviewOn,
-        badgeText: '24-month business lookback',
-        eligibilityNote: res.reviewOn ? `Next eligible: ${formatDateLabel(res.reviewOn)}` : undefined,
+        badgeText: '24-month lookback (if same entity)',
+        eligibilityNote: res.reviewOn
+          ? `If same business entity, next eligible: ${formatDateLabel(res.reviewOn)} (entity not tracked).`
+          : undefined,
       };
     }
 
@@ -676,7 +688,8 @@ export function evaluateChurningRule(
         return {
           ruleId: rule.id,
           status: 'advisory',
-          badgeText: 'Opening date needed',
+          blocksIssuerApplications: true,
+          badgeText: 'Opening dates needed',
           eligibilityNote: 'Add missing Bank of America opening dates to verify 2/3/4 eligibility.',
         };
       }
@@ -690,9 +703,11 @@ export function evaluateChurningRule(
 
 /**
  * Computes an issuer-level summary across all rules for that issuer.
- * Combines blocking application rules by taking the latest next-eligible date when
- * all blocking rules have computable dates, or surfacing a fallback note if any
- * blocking rule is non-time-based or missing date metadata.
+ * - Combines blocking application rules by taking the latest next-eligible date when
+ *   all blocking rules have computable dates, or surfacing a fallback note if any
+ *   blocking rule is non-time-based or missing date metadata.
+ * - Returns `status: 'unknown'` when missing opening dates could push an application
+ *   limit over its threshold, preventing a false-positive green "Eligible" badge.
  */
 export function summarizeIssuerEligibility(
   issuer: string,
@@ -702,38 +717,59 @@ export function summarizeIssuerEligibility(
     const skypass = ruleResults.find(r => r.ruleId === 'usbank-skypass-family');
     if (skypass?.status === 'restricted') {
       return {
+        status: 'restricted',
         eligible: false,
         badgeText: 'SKYPASS bonus ineligible',
         fallbackNote: skypass.eligibilityNote,
       };
     }
-    return { eligible: true, badgeText: 'Eligible' };
+    return { status: 'eligible', eligible: true, badgeText: 'Eligible' };
   }
 
   const blocking = ruleResults.filter(r => r.status === 'restricted' && r.blocksIssuerApplications);
-  if (blocking.length === 0) {
-    return { eligible: true, badgeText: 'Eligible' };
-  }
+  if (blocking.length > 0) {
+    const nonDateBlocker = blocking.find(r => !r.nextEligibleDate);
+    if (nonDateBlocker) {
+      return {
+        status: 'restricted',
+        eligible: false,
+        badgeText: issuer === 'Bank of America' ? 'Over reported 2/3/4' : 'Restricted',
+        fallbackNote: nonDateBlocker.eligibilityNote,
+      };
+    }
 
-  const nonDateBlocker = blocking.find(r => !r.nextEligibleDate);
-  if (nonDateBlocker) {
+    let latestDate: string | undefined;
+    for (const r of blocking) {
+      if (r.nextEligibleDate && (!latestDate || r.nextEligibleDate > latestDate)) {
+        latestDate = r.nextEligibleDate;
+      }
+    }
+
     return {
+      status: 'restricted',
       eligible: false,
-      badgeText: 'Restricted',
-      fallbackNote: nonDateBlocker.eligibilityNote,
+      badgeText: issuer === 'Capital One'
+        ? '1/6 cooldown'
+        : issuer === 'Bank of America'
+          ? 'Over reported 2/3/4'
+          : 'Restricted',
+      nextEligibleDate: latestDate,
     };
   }
 
-  let latestDate: string | undefined;
-  for (const r of blocking) {
-    if (r.nextEligibleDate && (!latestDate || r.nextEligibleDate > latestDate)) {
-      latestDate = r.nextEligibleDate;
-    }
+  const unknownBlockers = ruleResults.filter(r => r.status === 'advisory' && r.blocksIssuerApplications);
+  if (unknownBlockers.length > 0) {
+    return {
+      status: 'unknown',
+      eligible: false,
+      badgeText: issuer === 'Bank of America' ? '2/3/4 dates needed' : 'Dates needed',
+      fallbackNote: unknownBlockers[0].eligibilityNote,
+    };
   }
 
   return {
-    eligible: false,
-    badgeText: issuer === 'Capital One' ? '1/6 cooldown' : 'Restricted',
-    nextEligibleDate: latestDate,
+    status: 'eligible',
+    eligible: true,
+    badgeText: issuer === 'Bank of America' ? 'Under reported 2/3/4' : 'Eligible',
   };
 }

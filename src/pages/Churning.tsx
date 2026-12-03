@@ -15,11 +15,20 @@ const chase524Rule = churningRules.find(r => r.id === 'chase-5-24')!;
 
 export default function Churning() {
   const cards = useLiveQuery(() => db.cards.toArray());
+  const signupBonuses = useLiveQuery(() => db.signupBonuses.toArray());
   const today = getLocalDateString(useCurrentDate());
   const allCards = cards ?? [];
+  const allBonuses = signupBonuses ?? [];
 
-  const chase524 = evaluateChurningRule(chase524Rule, allCards, today);
+  const chase524 = evaluateChurningRule(chase524Rule, allCards, today, allBonuses);
   const fiveOfTwentyFour = chase524.currentCount ?? 0;
+
+  const heroCountColor =
+    chase524.status === 'restricted'
+      ? 'var(--accent-red)'
+      : chase524.status === 'advisory'
+        ? '#f59e0b'
+        : 'var(--accent-green)';
 
   const renderIssuerCard = (issuer: string) => {
     const rules = churningRules.filter((r: ChurningRule) => r.issuer === issuer);
@@ -29,6 +38,7 @@ export default function Churning() {
         issuer={issuer}
         rules={rules}
         cards={allCards}
+        signupBonuses={allBonuses}
         today={today}
       />
     );
@@ -45,17 +55,19 @@ export default function Churning() {
           {/* 5/24 Counter */}
           <div className="glass-card churning-hero-card">
             <div className="churning-hero-count">
-              <span style={{ color: fiveOfTwentyFour >= 5 ? 'var(--accent-red)' : 'var(--accent-green)' }}>
+              <span style={{ color: heroCountColor }}>
                 {fiveOfTwentyFour}
               </span>
               <span className="text-muted">/5</span>
             </div>
             <div className="text-sm text-muted mt-sm">Cards opened in last 24 months</div>
             <div className="mt-sm">
-              {fiveOfTwentyFour < 5 ? (
-                <span className="badge badge-green">✓ Under 5/24 — Eligible for Chase</span>
-              ) : (
+              {chase524.status === 'restricted' ? (
                 <span className="badge badge-red">✗ Over 5/24 — Chase will likely deny</span>
+              ) : chase524.status === 'advisory' ? (
+                <span className="badge badge-warning">? 5/24 status incomplete — opening dates needed</span>
+              ) : (
+                <span className="badge badge-green">✓ Under 5/24 — Eligible for Chase</span>
               )}
             </div>
             {chase524.status === 'restricted' && (
@@ -68,7 +80,7 @@ export default function Churning() {
               </div>
             )}
             {chase524.status === 'advisory' && chase524.eligibilityNote && (
-              <div className="churning-hero-next-eligible text-muted mt-sm">
+              <div className="churning-hero-next-eligible text-muted mt-sm" data-testid="five-twenty-four-next-eligible">
                 {chase524.eligibilityNote}
               </div>
             )}
@@ -90,7 +102,7 @@ export default function Churning() {
           </div>
           <div className="churning-issuer-grid">
             {rightIssuers.map(renderIssuerCard)}
-            <BankOfAmericaEligibility cards={cards} />
+            <BankOfAmericaEligibility cards={cards} signupBonuses={allBonuses} />
           </div>
         </div>
       </div>

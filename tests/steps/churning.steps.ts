@@ -17,6 +17,28 @@ Given('my wallet has a {string} opened on {string}', async function (cardName: s
   }, { name: cardName, opened: openedDate });
 });
 
+Given('my wallet has a completed welcome bonus for {string} on {string}', async function (cardName: string, completedDate: string) {
+  await this.page.evaluate(async ({ name, completed }) => {
+    const templates = (window as unknown as { cardTemplates: Array<{ id: string; name: string }> }).cardTemplates;
+    const template = templates.find(t => t.name === name);
+    if (!template) throw new Error(`Template not found: ${name}`);
+    const database = (window as unknown as { db: typeof db }).db;
+    const cards = await database.cards.where('cardTemplateId').equals(template.id).toArray();
+    const cardId = cards[cards.length - 1]?.id ?? 1;
+    await database.signupBonuses.add({
+      cardId,
+      cardTemplateId: template.id,
+      targetSpend: 4000,
+      currentSpend: 4000,
+      deadline: completed,
+      bonusPoints: 75000,
+      bonusUnit: 'points',
+      completed: true,
+      completedDate: completed,
+    });
+  }, { name: cardName, completed: completedDate });
+});
+
 When('I check bonus eligibility for {string}', async function (cardName: string) {
   const result = await this.page.evaluate(async (name: string) => {
     const templates = (window as unknown as { cardTemplates: Array<{ id: string; name: string }> }).cardTemplates;
@@ -75,6 +97,23 @@ Then('the 5\\/24 section should show {string}', async function (text: string) {
   await expect(hero.getByText(text, { exact: false })).toBeVisible({ timeout: 5000 });
 });
 
+Then('the 5\\/24 section should not show {string}', async function (text: string) {
+  const hero = this.page.locator('.churning-hero-card');
+  await expect(hero.getByText(text, { exact: false })).toHaveCount(0);
+});
+
+Then('the {string} issuer badge should be {string}', async function (issuer: string, badgeText: string) {
+  const issuerSection = this.page.locator('.glass-card').filter({ has: this.page.locator('h3', { hasText: issuer }) }).first();
+  const headerBadge = issuerSection.locator('> div').first().locator('.badge');
+  await expect(headerBadge).toHaveText(badgeText, { timeout: 5000 });
+});
+
+Then('the {string} issuer badge should not be {string}', async function (issuer: string, badgeText: string) {
+  const issuerSection = this.page.locator('.glass-card').filter({ has: this.page.locator('h3', { hasText: issuer }) }).first();
+  const headerBadge = issuerSection.locator('> div').first().locator('.badge');
+  await expect(headerBadge).not.toHaveText(badgeText);
+});
+
 Then('the {string} rule should show {string}', async function (ruleName: string, text: string) {
   const ruleCard = this.page.locator('.rule-card').filter({ has: this.page.locator('.rule-name', { hasText: ruleName }) }).first();
   await expect(ruleCard.getByText(text, { exact: false })).toBeVisible({ timeout: 5000 });
@@ -84,4 +123,10 @@ Then('the {string} rule in {string} should show {string}', async function (ruleN
   const issuerSection = this.page.locator('.glass-card').filter({ has: this.page.locator('h3', { hasText: issuer }) }).first();
   const ruleCard = issuerSection.locator('.rule-card').filter({ has: this.page.locator('.rule-name', { hasText: ruleName }) }).first();
   await expect(ruleCard.getByText(text, { exact: false })).toBeVisible({ timeout: 5000 });
+});
+
+Then('the {string} rule in {string} should not show {string}', async function (ruleName: string, issuer: string, text: string) {
+  const issuerSection = this.page.locator('.glass-card').filter({ has: this.page.locator('h3', { hasText: issuer }) }).first();
+  const ruleCard = issuerSection.locator('.rule-card').filter({ has: this.page.locator('.rule-name', { hasText: ruleName }) }).first();
+  await expect(ruleCard.getByText(text, { exact: false })).toHaveCount(0);
 });

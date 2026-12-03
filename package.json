@@ -12,6 +12,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview --port 5174 --strictPort",
+    "test:unit": "NODE_OPTIONS=\"--import tsx/esm\" node --test tests/unit/*.test.ts",
     "test:bdd": "npm run build && npm run test:bdd:run",
     "test:bdd:run": "NODE_OPTIONS=\"--import tsx/esm\" cucumber-js",
     "test:bdd:parallel": "npm run build && npm run test:bdd:run -- --parallel 2",

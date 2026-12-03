@@ -43,3 +43,51 @@ Feature: Churning Tracker
     Given I have added the "SKYPASS SkyBlue Visa" card
     When I am on the "Churning" page
     Then I should see "SKYPASS bonus ineligible" for U.S. Bank
+
+  Scenario: Over 5/24 shows next eligible date accounting for multiple cards over limit
+    Given the churning date is "2026-12-03"
+    And my wallet has a "Chase Sapphire Preferred" opened on "2025-01-10"
+    And my wallet has a "Chase Freedom Unlimited" opened on "2025-04-20"
+    And my wallet has a "American Express Gold" opened on "2025-06-01"
+    And my wallet has a "Citi Custom Cash" opened on "2025-09-20"
+    And my wallet has a "Capital One Venture" opened on "2026-02-01"
+    And my wallet has a "Bilt Blue Card" opened on "2026-05-05"
+    When I am on the "Churning" page
+    Then I should see "6/5" as the 5/24 count
+    And the 5/24 section should show "Next eligible: Apr 20, 2027"
+    And the "Chase 5/24" rule should show "Next eligible: Apr 20, 2027"
+
+  Scenario: Amex 2/90 shows next eligible date and 1/5 shows non-date fallback
+    Given the churning date is "2026-12-03"
+    And my wallet has a "Amex Blue Cash Everyday®" opened on "2026-10-01"
+    And my wallet has a "Hilton Honors American Express Card" opened on "2026-11-10"
+    When I am on the "Churning" page
+    Then the "2/90 Rule" rule should show "Next eligible: Dec 30, 2026"
+    Given my wallet has a "Amex Blue Cash Preferred®" opened on "2020-01-01"
+    And my wallet has a "Hilton Honors American Express Surpass Card" opened on "2021-01-01"
+    And my wallet has a "Delta SkyMiles Gold Amex" opened on "2022-01-01"
+    When I am on the "Churning" page
+    Then the "1/5 Rule" rule should show "Close 1 Amex card to become eligible"
+
+  Scenario: Capital One 1/6 and 48-month rules show exact next eligible dates
+    Given the churning date is "2026-12-03"
+    And my wallet has a "Capital One Venture X" opened on "2026-08-31"
+    When I am on the "Churning" page
+    Then the "1/6 Rule" rule should show "Next eligible: Feb 28, 2027"
+    And the "48-Month Rule" rule in "Capital One" should show "Aug 31, 2030"
+
+  Scenario: Bank of America 2/3/4 shows the latest binding date across multiple blocking windows
+    Given the churning date is "2026-12-03"
+    And my wallet has a "Atmos Rewards Ascent Visa Signature" opened on "2026-03-01"
+    And my wallet has a "Atmos Rewards Summit Visa Infinite" opened on "2026-11-01"
+    And my wallet has a "Atmos Rewards Ascent Visa Signature" opened on "2026-11-15"
+    When I am on the "Churning" page
+    Then the "Reported 2/3/4 Approval Limits" rule should show "Next eligible: Mar 1, 2027"
+
+  Scenario: Citi 48-month cooldown and Bilt lifetime fallback are displayed
+    Given the churning date is "2026-12-03"
+    And my wallet has a "Citi Custom Cash" opened on "2025-05-01"
+    And my wallet has a "Bilt Blue Card" opened on "2026-01-15"
+    When I am on the "Churning" page
+    Then the "48-Month Rule" rule in "Citi" should show "Next eligible: May 1, 2029"
+    And the "Bilt Card 2.0 Welcome Bonus Eligibility" rule should show "no calendar reset date"

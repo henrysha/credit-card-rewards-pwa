@@ -1,5 +1,21 @@
-import { When, Then } from '@cucumber/cucumber';
+import { Given, When, Then } from '@cucumber/cucumber';
 import { expect } from '@playwright/test';
+import type { db } from '../../src/db/database';
+
+Given('my wallet has a {string} opened on {string}', async function (cardName: string, openedDate: string) {
+  await this.page.evaluate(async ({ name, opened }) => {
+    const templates = (window as unknown as { cardTemplates: Array<{ id: string; name: string }> }).cardTemplates;
+    const template = templates.find(t => t.name === name);
+    if (!template) throw new Error(`Template not found: ${name}`);
+    const database = (window as unknown as { db: typeof db }).db;
+    await database.cards.add({
+      cardTemplateId: template.id,
+      openedDate: opened,
+      annualFeeDate: '2027-12-31',
+      status: 'active',
+    });
+  }, { name: cardName, opened: openedDate });
+});
 
 When('I check bonus eligibility for {string}', async function (cardName: string) {
   const result = await this.page.evaluate(async (name: string) => {
@@ -52,4 +68,20 @@ Then('I should see {string} for U.S. Bank', async function (status: string) {
 Then('I should see {string} rule', async function (rule: string) {
   // Rule names are shown in .rule-name elements
   await expect(this.page.getByText(rule, { exact: false }).first()).toBeVisible({ timeout: 5000 });
+});
+
+Then('the 5\\/24 section should show {string}', async function (text: string) {
+  const hero = this.page.locator('.churning-hero-card');
+  await expect(hero.getByText(text, { exact: false })).toBeVisible({ timeout: 5000 });
+});
+
+Then('the {string} rule should show {string}', async function (ruleName: string, text: string) {
+  const ruleCard = this.page.locator('.rule-card').filter({ has: this.page.locator('.rule-name', { hasText: ruleName }) }).first();
+  await expect(ruleCard.getByText(text, { exact: false })).toBeVisible({ timeout: 5000 });
+});
+
+Then('the {string} rule in {string} should show {string}', async function (ruleName: string, issuer: string, text: string) {
+  const issuerSection = this.page.locator('.glass-card').filter({ has: this.page.locator('h3', { hasText: issuer }) }).first();
+  const ruleCard = issuerSection.locator('.rule-card').filter({ has: this.page.locator('.rule-name', { hasText: ruleName }) }).first();
+  await expect(ruleCard.getByText(text, { exact: false })).toBeVisible({ timeout: 5000 });
 });

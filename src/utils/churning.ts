@@ -461,15 +461,12 @@ export function evaluateChurningRule(
 
         const productName = getTemplate(productId)?.name ?? productId;
         let latestCompleted: string | undefined;
-        let hasUnknownDate = false;
 
         for (const bonus of bonusesForProduct) {
           if (isValidCalendarDate(bonus.completedDate) && bonus.completedDate <= today) {
             if (!latestCompleted || bonus.completedDate > latestCompleted) {
               latestCompleted = bonus.completedDate;
             }
-          } else {
-            hasUnknownDate = true;
           }
         }
 
@@ -479,12 +476,12 @@ export function evaluateChurningRule(
             productNotes.push(
               `${productName} bonus spend completed ${formatDateLabel(latestCompleted)} — 48-month clock runs from bonus receipt date (earliest ~${formatDateLabel(earliestFromSpend)}; verify posting date)`,
             );
-          } else if (hasUnknownDate) {
+          } else {
             productNotes.push(
-              `${productName} welcome bonus earned — verify exact bonus receipt date for 48-month eligibility`,
+              `${productName} bonus spend completed ${formatDateLabel(latestCompleted)} — verify actual bonus receipt date was at least 48 months ago (posting date not tracked)`,
             );
           }
-        } else if (hasUnknownDate) {
+        } else {
           productNotes.push(
             `${productName} welcome bonus earned — 48-month clock runs from bonus receipt date (exact date not tracked)`,
           );

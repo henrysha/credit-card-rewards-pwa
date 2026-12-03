@@ -339,6 +339,26 @@ describe('Capital One, Citi, Bilt, and U.S. Bank rules', () => {
     assert.equal(earnedNoDate.status, 'advisory');
     assert.equal(earnedNoDate.nextEligibleDate, undefined);
     assert.match(earnedNoDate.eligibilityNote ?? '', /exact date not tracked/i);
+
+    // Spend completed 2022-12-03 -> must keep receipt-date advisory on and after 2026-12-03
+    const oldSpendBonus = [
+      makeBonus('capital-one-venture-x', { completed: true, completedDate: '2022-12-03' }),
+    ];
+    const dayBeforeAnniversary = evaluateChurningRule(rule, cards, '2026-12-02', oldSpendBonus);
+    assert.equal(dayBeforeAnniversary.status, 'advisory');
+    assert.equal(dayBeforeAnniversary.nextEligibleDate, undefined);
+    assert.match(dayBeforeAnniversary.eligibilityNote ?? '', /earliest ~Dec 3, 2026/i);
+
+    const onAnniversary = evaluateChurningRule(rule, cards, '2026-12-03', oldSpendBonus);
+    assert.equal(onAnniversary.status, 'advisory');
+    assert.equal(onAnniversary.nextEligibleDate, undefined);
+    assert.equal(onAnniversary.badgeText, 'Bonus receipt date needed');
+    assert.match(onAnniversary.eligibilityNote ?? '', /verify actual bonus receipt date/i);
+
+    const afterAnniversary = evaluateChurningRule(rule, cards, '2027-01-15', oldSpendBonus);
+    assert.equal(afterAnniversary.status, 'advisory');
+    assert.equal(afterAnniversary.nextEligibleDate, undefined);
+    assert.match(afterAnniversary.eligibilityNote ?? '', /verify actual bonus receipt date/i);
   });
 
   it('evaluates Citi 48-month rule without asserting a blanket date across unrelated products', () => {

@@ -4,6 +4,7 @@ import type { CardFamilyId } from './card-families';
 import { cardTemplates, churningRules } from './seed-data';
 import type { UserCard, SignupBonus, UserPerk, CardTemplate, PerkTemplate, RenewalPeriod } from './types';
 import { isPerkAvailable, isUserPerkAvailable } from '../utils/perk-availability';
+import { evaluateChase524 } from '../utils/churning';
 import { getEffectiveDate, getLocalDateString, hasRotatingRewards, parseDate } from '../utils/quarterly-rewards';
 
 // ── Helpers for computing renewal dates ──
@@ -633,17 +634,9 @@ export async function refreshExpiredPerks(): Promise<number> {
 // ── Churning helpers ──
 
 export async function getCardsOpenedInLast24Months(): Promise<number> {
-  const now = getEffectiveDate();
-  const cutoff = getLocalDateString(addMonths(now, -24));
-  const userCards = await db.cards.where('openedDate').between(cutoff, getLocalDateString(now), true, true).toArray();
-  
-  // Count the account opening even if the card is now closed. A product
-  // change retains the opening date on the replacement, so skip the old record.
-  return userCards.filter(c => {
-    if (c.status === 'product-changed') return false;
-    const template = getCardTemplate(c.cardTemplateId);
-    return template ? !template.isBusinessCard : true; // Default to counting if template not found (shouldn't happen)
-  }).length;
+  const today = getLocalDateString(getEffectiveDate());
+  const userCards = await db.cards.toArray();
+  return evaluateChase524(userCards, today).count;
 }
 
 // ── Perk expiry/renewal helpers ──

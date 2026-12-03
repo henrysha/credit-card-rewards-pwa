@@ -821,8 +821,16 @@ h1 { font-size: 1.75rem; } h2 { font-size: 1.375rem; } h3 { font-size: 1.125rem;
 
 .rule-card { padding: var(--space-md); border-radius: var(--radius-md); background: var(--bg-glass); border: 1px solid var(--bg-glass-border); }
 .rule-card + .rule-card { margin-top: var(--space-sm); }
+.rule-card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-sm); flex-wrap: wrap; margin-bottom: var(--space-xs); }
+.rule-card-header .rule-name { margin-bottom: 0; }
 .rule-name { font-weight: 700; font-size: 0.9rem; margin-bottom: var(--space-xs); }
 .rule-desc { font-size: 0.8rem; color: var(--text-secondary); line-height: 1.4; }
+.rule-eligibility-note { margin-top: var(--space-sm); font-size: 0.8rem; font-weight: 600; line-height: 1.4; }
+.rule-eligibility-restricted { color: var(--accent-red); }
+.rule-eligibility-advisory { color: #f59e0b; }
+.rule-source-link { display: inline-block; margin-top: var(--space-xs); }
+.issuer-next-eligible { font-size: 0.85rem; color: var(--text-primary); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-sm); background: var(--accent-red-dim); }
+.churning-hero-next-eligible { font-size: 0.875rem; color: var(--text-primary); }
 
 .toast {
   position: fixed;

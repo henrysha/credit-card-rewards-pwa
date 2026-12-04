@@ -704,6 +704,35 @@ export const cardTemplates: CardTemplate[] = [
       { id: 'ihg-premier-united', name: '$50 United TravelBank Cash', description: 'Two $25 United TravelBank deposits each calendar year (January-June and July-December) after linking an eligible MileagePlus account', category: 'travel-credit', annualValue: 50, renewalPeriod: 'semi-annual', periodValue: 25, requiresEnrollment: true },
     ],
   },
+  {
+    id: 'chase-ihg-premier-select',
+    name: 'IHG One Rewards Premier Select Credit Card',
+    issuer: 'Chase',
+    familyId: 'IHG',
+    annualFee: 350,
+    color: '#1d4f91',
+    signupBonus: { points: 150000, spend: 4000, timeMonths: 3, unit: 'points',
+      additionalBonus: { points: 10000, spend: 0, unit: 'points', description: 'Additional 10,000 points after adding an authorized user within the first 3 months' },
+    },
+    earningRates: [
+      { category: 'IHG Hotels & Resorts', multiplier: 12 },
+      { category: 'Dining and All Other Travel (incl. Rideshare)', multiplier: 6 },
+      { category: 'All Other', multiplier: 3 },
+    ],
+    perks: [
+      { id: 'ihg-premier-select-platinum', name: 'IHG One Rewards Platinum Elite Status', description: 'Automatic Platinum Elite status while the card is open', category: 'elite-status', annualValue: 0, renewalPeriod: 'ongoing' },
+      { id: 'ihg-premier-select-free-night', name: 'Anniversary Free Night', description: 'Annual Free Night Reward capped at 60,000 points, with points top-up available; earn an additional Anniversary Free Night after $40,000 in calendar-year purchases', category: 'companion-certificate', annualValue: 0, renewalPeriod: 'annual' },
+      { id: 'ihg-premier-select-fourth-night', name: '4th Reward Night Free', description: 'Redeem points for a consecutive four-night IHG hotel stay and get the 4th night free', category: 'hotel-credit', annualValue: 0, renewalPeriod: 'ongoing' },
+      { id: 'ihg-premier-select-fb', name: '$300 IHG Food & Beverage Rewards', description: 'One $75 food & beverage voucher each calendar quarter for eligible charges at IHG hotels; expires at quarter end, unused value forfeited', category: 'dining-credit', annualValue: 300, renewalPeriod: 'quarterly', periodValue: 75 },
+      { id: 'ihg-premier-select-airline', name: '$200 Airline Statement Credit', description: 'Annual $200 statement credit when you spend at least $250 on flights purchased directly with the airline each calendar year through 12/31/2027', category: 'travel-credit', annualValue: 200, renewalPeriod: 'annual', expirationDate: '2027-12-31' },
+      { id: 'ihg-premier-select-elite-nights', name: '20 Elite Night Credits', description: '20 Elite Night Credits at account opening and each calendar year, plus 2 per $5,000 in purchases and another 5 after $15,000 in calendar-year purchases', category: 'elite-status', annualValue: 0, renewalPeriod: 'annual' },
+      { id: 'ihg-premier-select-ge', name: '$120 Global Entry/TSA PreCheck/NEXUS', description: 'Statement credit every four years', category: 'global-entry-tsa', annualValue: 30, renewalPeriod: 'every-4-years' },
+      { id: 'ihg-premier-select-dashpass', name: 'DashPass 1-Year Membership', description: 'One complimentary year of DashPass; activate by 12/31/2027. Automatically renews at the current monthly rate unless canceled', category: 'membership', annualValue: 120, renewalPeriod: 'one-time', expirationDate: '2027-12-31', requiresEnrollment: true },
+      { id: 'ihg-premier-select-doordash', name: '$10 Monthly DoorDash Credit', description: 'Up to $10 off monthly on non-restaurant orders through 12/31/2027 while enrolled in DashPass, for activations on or after 9/1/2026', category: 'delivery-credit', annualValue: 120, renewalPeriod: 'monthly', periodValue: 10, expirationDate: '2027-12-31', requiresEnrollment: true },
+      { id: 'ihg-premier-select-instacart', name: '$10 Monthly Instacart Credit', description: 'One $10 credit monthly through 12/31/2027 on purchases made directly through Instacart with an active Instacart+ membership after activating the Chase benefit; unused value does not roll over', category: 'delivery-credit', annualValue: 120, renewalPeriod: 'monthly', periodValue: 10, expirationDate: '2027-12-31', requiresEnrollment: true },
+      { id: 'ihg-premier-select-united', name: '$50 United TravelBank Cash', description: 'Up to $50 United TravelBank Cash each calendar year after registering the card with an eligible MileagePlus account', category: 'travel-credit', annualValue: 50, renewalPeriod: 'annual', requiresEnrollment: true },
+    ],
+  },
 
   // ─── CAPITAL ONE ───────────────────────────────────────────
   {

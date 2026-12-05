@@ -1022,7 +1022,7 @@ export const cardTemplates: CardTemplate[] = [
     annualFee: 99,
     firstYearFeeWaived: true,
     color: '#003b70',
-    signupBonus: { points: 50000, spend: 2500, timeMonths: 3, unit: 'miles' },
+    signupBonus: { points: 80000, spend: 3500, timeMonths: 4, unit: 'miles' },
     earningRates: [
       { category: 'American Airlines', multiplier: 2 },
       { category: 'Restaurants', multiplier: 2 },

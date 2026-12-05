@@ -85,6 +85,16 @@ Feature: Rewards Accuracy
     And I should see "Rental Cars" in the best card section with "IHG One Rewards Premier Credit Card" and "5x" multiplier
     And I should see "Groceries" in the best card section with "IHG One Rewards Premier Credit Card" and "5x" multiplier
 
+  Scenario: IHG Premier Select dining and travel rates do not leak into the catch-all
+    Given I have added the "IHG One Rewards Premier Select Credit Card" card
+    When I navigate to the "Dashboard"
+    Then I should see "Dining" in the best card section with "IHG One Rewards Premier Select Credit Card" and "6x" multiplier
+    And I should see "Flights" in the best card section with "IHG One Rewards Premier Select Credit Card" and "6x" multiplier
+    And I should see "Transit & Rideshare" in the best card section with "IHG One Rewards Premier Select Credit Card" and "6x" multiplier
+    And I should see "Groceries" in the best card section with "IHG One Rewards Premier Select Credit Card" and "3x" multiplier
+    And I should see "Gas" in the best card section with "IHG One Rewards Premier Select Credit Card" and "3x" multiplier
+    And I should see "Everything Else" in the best card section with "IHG One Rewards Premier Select Credit Card" and "3x" multiplier
+
   Scenario: SKYPASS Select travel categories reach Best Card recommendations
     Given I have added the "SKYPASS Select Visa Signature" card
     When I navigate to the "Dashboard"

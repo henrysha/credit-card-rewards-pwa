@@ -716,7 +716,8 @@ export const cardTemplates: CardTemplate[] = [
     },
     earningRates: [
       { category: 'IHG Hotels & Resorts', multiplier: 12 },
-      { category: 'Dining and All Other Travel (incl. Rideshare)', multiplier: 6 },
+      { category: 'Dining', multiplier: 6 },
+      { category: 'Travel (including rideshare)', multiplier: 6 },
       { category: 'All Other', multiplier: 3 },
     ],
     perks: [

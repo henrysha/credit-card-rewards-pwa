@@ -4,7 +4,7 @@ Feature: Card Catalog
   Scenario: View all cards in the catalog
     Given I open the app
     When I navigate to the "Catalog"
-    Then I should see 50 cards in the catalog
+    Then I should see 51 cards in the catalog
 
   Scenario: SKYPASS consumer cards are listed and filterable
     Given I am on the "Catalog" page
@@ -18,7 +18,7 @@ Feature: Card Catalog
   Scenario: Filter cards by issuer
     Given I am on the "Catalog" page
     When I click the "Chase" filter button
-    Then I should see 17 cards in the catalog
+    Then I should see 18 cards in the catalog
     And I should see "Chase Sapphire Preferred"
     And I should see "Chase Sapphire Reserve"
     And I should see "Chase Freedom Flex"
@@ -35,9 +35,10 @@ Feature: Card Catalog
     And I should see "Hilton Honors American Express Card"
     And I should see "Hilton Honors American Express Surpass Card"
     And I should see "Hilton Honors American Express Aspire Card"
-    Then the "IHG" family should have 2 catalog cards
+    Then the "IHG" family should have 3 catalog cards
     And I should see "IHG One Rewards Credit Card"
     And I should see "IHG One Rewards Premier Credit Card"
+    And I should see "IHG One Rewards Premier Select Credit Card"
 
   Scenario: Family filter tabs use human-friendly labels
     Given I am on the "Catalog" page

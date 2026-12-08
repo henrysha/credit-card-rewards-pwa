@@ -20,7 +20,6 @@ Feature: Reverified October 18 catalog follow-up
       | IHG One Rewards Credit Card                       | 5 Elite Night Credits                    | each calendar year                 |
       | IHG One Rewards Credit Card                       | Gold Elite + 10,000 Bonus Points          | $15,000 in calendar-year            |
       | IHG One Rewards Credit Card                       | 30% IHG Points Purchase Discount          | 30%                                |
-      | Capital One Venture                               | $300 Capital One Travel \"Stays\" Credit   | hotel and vacation rental          |
       | Capital One Venture                               | Lifestyle Collection $50 Experience Credit | per stay                         |
       | Capital One Venture X                             | $800 Cell Phone Protection               | deductible                         |
       | Capital One Venture X                             | Premier Collection $100 Experience Credit | per stay                          |
@@ -32,6 +31,12 @@ Feature: Reverified October 18 catalog follow-up
       | Bilt Obsidian Card                                | Bilt Point Accelerator                   | up to five activations             |
       | Citi® / AAdvantage® Globe™ Mastercard®             | Flight Streak Bonus                      | per status qualification year      |
       | Citi® / AAdvantage® Globe™ Mastercard®             | Companion Certificate                    | second cardmembership year         |
+
+  Scenario: Capital One Venture welcome offer no longer includes the $300 stays credit
+    Given I am on the "Catalog" page
+    When I click on the card "Capital One Venture"
+    Then I should not see "$300 Capital One Travel \"Stays\" Credit" perk
+    And I should see "Spend $4,000 to earn 75,000 miles" on the detail page
 
   Scenario Outline: Current Apple subscription values are shown
     Given I am on the "Catalog" page

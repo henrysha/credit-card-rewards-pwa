@@ -3,7 +3,7 @@ import { cardFamilyLabels } from './card-families';
 import type { CardFamilyId } from './card-families';
 import { cardTemplates, churningRules } from './seed-data';
 import type { UserCard, SignupBonus, UserPerk, CardTemplate, PerkTemplate, RenewalPeriod } from './types';
-import { isPerkAvailable, isUserPerkAvailable } from '../utils/perk-availability';
+import { isPerkAvailable, isPerkOffered, isUserPerkAvailable, getRetiredPerkEntitlementEnd } from '../utils/perk-availability';
 import { evaluateChase524 } from '../utils/churning';
 import { getEffectiveDate, getLocalDateString, hasRotatingRewards, parseDate } from '../utils/quarterly-rewards';
 
@@ -238,9 +238,9 @@ export async function addCard(
     additionalBonus: template.signupBonus.additionalBonus,
   } as SignupBonus);
 
-  // Create perk instances
+  // Create perk instances (retired perks are never granted to new cards)
   const now = new Date();
-  const perksToAdd: UserPerk[] = template.perks.filter(p => isPerkAvailable(p, now)).map((p: PerkTemplate) => {
+  const perksToAdd: UserPerk[] = template.perks.filter(p => isPerkOffered(p, now)).map((p: PerkTemplate) => {
     const period = computePeriod(p.renewalPeriod, now);
     return {
       cardId: cardId as number,
@@ -421,9 +421,9 @@ export async function productChangeCard(
     status: 'active',
   } as UserCard);
 
-  // 4. Create new perks for the target template
+  // 4. Create new perks for the target template (retired perks are never granted)
   const now = new Date();
-  const perksToAdd: UserPerk[] = targetTemplate.perks.filter(p => isPerkAvailable(p, now)).map((p: PerkTemplate) => {
+  const perksToAdd: UserPerk[] = targetTemplate.perks.filter(p => isPerkOffered(p, now)).map((p: PerkTemplate) => {
     const period = computePeriod(p.renewalPeriod, now);
     return {
       cardId: newCardId as number,
@@ -535,33 +535,50 @@ export async function syncCardPerks(): Promise<void> {
     const existingPerks = await db.perks.where('cardId').equals(card.id!).toArray();
     
     // 1. Remove unavailable unused perks; retain used records as history.
+    // A retired perk survives while the card is still in its first year —
+    // the credit was part of that cardholder's welcome offer — and is
+    // removed only once the individual entitlement has expired.
     for (const p of existingPerks) {
       if (p.used) continue;
       const inTemplate = template.perks.find(pt => pt.id === p.perkTemplateId);
-      if (!inTemplate || !isPerkAvailable(inTemplate, now)) {
+      if (!inTemplate) {
+        await db.perks.delete(p.id!);
+      } else if (inTemplate.retired) {
+        const entitlementEnd = getRetiredPerkEntitlementEnd(card.openedDate);
+        if (entitlementEnd < getLocalDateString(now)) {
+          await db.perks.delete(p.id!);
+        }
+      } else if (!isPerkAvailable(inTemplate, now)) {
         await db.perks.delete(p.id!);
       }
     }
 
-    // 2. Update existing unused perks with latest template data
+    // 2. Update existing unused perks with latest template data. For a
+    // retired perk, stamp the stored period end to the cardholder's own
+    // entitlement end so the record carries its real expiry.
     for (const p of existingPerks) {
       if (p.used) continue;
       const inTemplate = template.perks.find(pt => pt.id === p.perkTemplateId);
       if (inTemplate && isPerkAvailable(inTemplate, now)) {
-        await db.perks.update(p.id!, {
+        const updates: Partial<UserPerk> = {
           perkName: inTemplate.name,
           category: inTemplate.category,
           renewalPeriod: inTemplate.renewalPeriod,
           annualValue: inTemplate.annualValue,
           periodValue: inTemplate.periodValue,
           active: p.active !== false,
-        });
+        };
+        if (inTemplate.retired) {
+          updates.currentPeriodEnd = getRetiredPerkEntitlementEnd(card.openedDate);
+        }
+        await db.perks.update(p.id!, updates);
       }
     }
 
-    // 3. Add missing perks that are newly added to the template
+    // 3. Add missing perks that are newly added to the template.
+    // Retired perks are never granted, even to cards opened before retirement.
     for (const pt of template.perks) {
-      if (!isPerkAvailable(pt, now)) continue;
+      if (!isPerkOffered(pt, now)) continue;
       const existing = existingPerks.find(p => p.perkTemplateId === pt.id);
       if (!existing) {
         const period = computePeriod(pt.renewalPeriod, now);
@@ -603,6 +620,12 @@ export async function refreshExpiredPerks(): Promise<number> {
     if (!isPerkAvailable(perkTemplate, now)) {
       if (!perk.used) await db.perks.delete(perk.id!);
       continue; // Used history must never be reset or renewed.
+    }
+    if (perkTemplate?.retired) {
+      // A retired perk ends with the cardholder's own first-year entitlement.
+      const entitlementEnd = getRetiredPerkEntitlementEnd(card.openedDate);
+      if (entitlementEnd < today && !perk.used) await db.perks.delete(perk.id!);
+      continue;
     }
     if (perk.currentPeriodEnd >= today) continue;
     if (perk.renewalPeriod === 'one-time' || perk.renewalPeriod === 'ongoing') continue;

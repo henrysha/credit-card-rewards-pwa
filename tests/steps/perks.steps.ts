@@ -1,5 +1,36 @@
-import { When, Then } from '@cucumber/cucumber';
+import { Given, When, Then } from '@cucumber/cucumber';
 import { expect } from '@playwright/test';
+
+Given('the saved Venture card was opened on {string} with the stays credit', async function (openedDate: string) {
+  // Simulate a card added before the $300 stays credit retired: backdate the
+  // opening date and insert the perk row addCard would have created then.
+  await this.page.evaluate(async (opened: string) => {
+    const db = (window as unknown as { db: {
+      cards: { toArray: () => Promise<{ id?: number; cardTemplateId: string; status: string }[]>; update: (id: number, data: Record<string, unknown>) => Promise<void> };
+      perks: { toArray: () => Promise<{ perkTemplateId: string }[]>; add: (data: Record<string, unknown>) => Promise<unknown> };
+    } }).db;
+    if (!db) throw new Error('Database not found on window');
+    const cards = await db.cards.toArray();
+    const card = cards.find(c => c.cardTemplateId === 'capital-one-venture' && c.status === 'active');
+    if (!card?.id) throw new Error('No active Capital One Venture card found');
+    await db.cards.update(card.id, { openedDate: opened });
+    const existing = await db.perks.toArray();
+    if (!existing.some(p => p.perkTemplateId === 'cov-travel-credit')) {
+      await db.perks.add({
+        cardId: card.id,
+        perkTemplateId: 'cov-travel-credit',
+        perkName: '$300 Capital One Travel "Stays" Credit',
+        category: 'travel-credit',
+        used: false,
+        active: true,
+        currentPeriodStart: opened,
+        currentPeriodEnd: '9999-12-31',
+        renewalPeriod: 'one-time',
+        annualValue: 300,
+      });
+    }
+  }, openedDate);
+});
 
 When('I toggle the {string} perk', async function (perkName: string) {
   const perkItem = this.page.locator('.perk-item').filter({ hasText: perkName });

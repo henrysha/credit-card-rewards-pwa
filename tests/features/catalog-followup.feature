@@ -38,6 +38,26 @@ Feature: Reverified October 18 catalog follow-up
     Then I should not see "$300 Capital One Travel \"Stays\" Credit" perk
     And I should see "Spend $4,000 to earn 75,000 miles" on the detail page
 
+  Scenario: Newly added Venture cards do not receive the retired $300 stays credit
+    Given I have added the "Capital One Venture" card
+    Then the saved "cov-travel-credit" perk count should be 0
+    And I should see "Lifestyle Collection $50 Experience Credit" in the perks list
+
+  Scenario: A saved Venture stays credit survives sync in the first cardholder year
+    Given I have added the "Capital One Venture" card
+    And the saved Venture card was opened on "2026-06-01" with the stays credit
+    When the app syncs catalog perks
+    Then the saved "cov-travel-credit" perk count should be 1
+    And I should see "$300 Capital One Travel \"Stays\" Credit" in the perks list
+
+  Scenario: A saved Venture stays credit is removed after the first cardholder year
+    Given I have added the "Capital One Venture" card
+    And the saved Venture card was opened on "2026-06-01" with the stays credit
+    When the perk clock moves to "2027-06-02T17:00:00Z" without lifecycle cleanup
+    And the app syncs catalog perks
+    Then the saved "cov-travel-credit" perk count should be 0
+    And I should not see "$300 Capital One Travel \"Stays\" Credit" in the perks list
+
   Scenario Outline: Current Apple subscription values are shown
     Given I am on the "Catalog" page
     When I click on the card "<card>"

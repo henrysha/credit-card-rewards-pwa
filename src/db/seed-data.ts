@@ -749,6 +749,11 @@ export const cardTemplates: CardTemplate[] = [
       { category: 'All Other', multiplier: 2 },
     ],
     perks: [
+      // Retired 2026-12-07: the $300 stays credit left the welcome offer, but
+      // existing cardholders keep it for their first cardholder year.
+      // Kept in the template (retired: true) so sync preserves saved credits
+      // until each card's own entitlement ends instead of deleting them.
+      { id: 'cov-travel-credit', name: '$300 Capital One Travel "Stays" Credit', description: 'One-time $300 credit for hotel and vacation rental bookings via Capital One Travel in the first cardholder year (expires 1 year after account opening). No longer offered to new applicants — the welcome offer ended Dec 7, 2026.', category: 'travel-credit', annualValue: 300, renewalPeriod: 'one-time', retired: true },
       { id: 'cov-lifestyle', name: 'Lifestyle Collection $50 Experience Credit', description: '$50 experience credit per stay at Lifestyle Collection properties, plus upgrades/early check-in/late checkout when available', category: 'hotel-credit', annualValue: 0, renewalPeriod: 'annual' },
       { id: 'cov-ge-tsa', name: '$120 Global Entry/TSA PreCheck', description: 'Statement credit up to $120 for GE/TSA application fee every 4 years', category: 'global-entry-tsa', annualValue: 30, renewalPeriod: 'every-4-years' },
       { id: 'cov-hertz', name: 'Hertz Five Star Status', description: 'Complimentary Hertz Five Star elite status', category: 'elite-status', annualValue: 0, renewalPeriod: 'annual' },

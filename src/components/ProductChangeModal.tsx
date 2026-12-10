@@ -1,4 +1,4 @@
-import { isPerkAvailable } from '../utils/perk-availability';
+import { isPerkOffered } from '../utils/perk-availability';
 import { useCurrentDate } from '../hooks/useCurrentDate';
 import { useState } from 'react';
 import type { UserCard, CardTemplate } from '../db/types';
@@ -141,7 +141,7 @@ export function ProductChangeModal({
 
                 <div className="catalog-list" style={{ overflowY: 'auto', flex: 1, paddingRight: 4, display: 'flex', flexDirection: 'column' }}>
                   {displayedTemplates.map(targetTemplate => {
-                    const availablePerks = targetTemplate.perks.filter(p => isPerkAvailable(p, now));
+                    const availablePerks = targetTemplate.perks.filter(p => isPerkOffered(p, now));
                     const valuablePerks = availablePerks.filter(p => p.annualValue > 0);
                     const diff = targetTemplate.annualFee - currentTemplate.annualFee;
                     const isUpgrade = diff > 0;

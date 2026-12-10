@@ -68,6 +68,13 @@ export interface PerkTemplate {
   periodValue?: number;     // value per period (e.g. $10/mo)
   expirationDate?: string;  // ISO date if the perk expires (e.g. "2027-12-31")
   requiresEnrollment?: boolean;
+  /**
+   * True when the issuer no longer offers this perk to new applicants.
+   * Existing cardholders keep the perk until their own entitlement ends
+   * (see getRetiredPerkEntitlementEnd); it is never granted to newly
+   * added or product-changed cards and never shown as a current offer.
+   */
+  retired?: boolean;
 }
 
 /** A second tier or companion benefit awarded with a sign-up offer. */

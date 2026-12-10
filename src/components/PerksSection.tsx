@@ -39,8 +39,10 @@ export function PerksSection({ perks, template, readOnly = false }: PerksSection
     }
   };
 
-  // If perks (from DB) is missing, create mock perks for preview
-  const trackedOrPreviewPerks: UserPerk[] = perks || template.perks.map(pt => ({
+  // If perks (from DB) is missing, create mock perks for preview.
+  // Retired perks are existing-holder entitlements, not current offers,
+  // so they never appear in a catalog preview.
+  const trackedOrPreviewPerks: UserPerk[] = perks || template.perks.filter(pt => !pt.retired).map(pt => ({
     perkTemplateId: pt.id,
     perkName: pt.name,
     category: pt.category,

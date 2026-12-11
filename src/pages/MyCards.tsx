@@ -9,6 +9,7 @@ import { SettingsMenu } from '../components/SettingsMenu';
 import { useToast } from '../components/ToastContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { WalletOverviewCompanion } from '../components/WalletMasterPane';
+import { AnnualFeeOverview } from '../components/AnnualFeeOverview';
 
 export default function MyCards() {
   const navigate = useNavigate();
@@ -88,6 +89,8 @@ export default function MyCards() {
           <button className="btn btn-primary" onClick={() => navigate('/catalog')}>Browse Card Catalog</button>
         </div>
       )}
+
+      {activeCards.length > 0 && <AnnualFeeOverview cards={activeCards} />}
 
       {activeCards.length > 0 && (
         <div className={`cards-grid ${isCompact ? 'compact-list' : ''}`}>

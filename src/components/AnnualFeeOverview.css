@@ -1,0 +1,62 @@
+.annual-fees {
+  padding: var(--space-md);
+  margin-bottom: var(--space-md);
+  border: 1px solid var(--bg-glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  overflow-wrap: anywhere;
+}
+
+.annual-fees h2 { font-size: 1.125rem; }
+.annual-fees h3 { font-size: 0.9rem; margin-top: var(--space-md); }
+
+.annual-fees-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0;
+}
+
+.annual-fees-total { color: var(--accent-gold-light); font-size: 1.55rem; }
+.annual-fees-total small, .annual-fees-label { font-size: 0.78rem; color: var(--text-secondary); }
+.annual-fees-details { border-top: 1px solid var(--bg-glass-border); margin-bottom: var(--space-sm); }
+.annual-fees-details summary { cursor: pointer; padding: var(--space-sm) 0; font-weight: 600; }
+.annual-fees :is(a, summary):focus-visible { outline: 2px solid var(--accent-gold); outline-offset: 2px; }
+
+.annual-fees-months {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+  text-align: center;
+  font-size: 0.7rem;
+  list-style: none;
+}
+.annual-fees-months li { display: grid; grid-template-rows: 1fr 2.25rem auto; align-items: end; }
+.annual-fees-month-amount { font-variant-numeric: tabular-nums; }
+.annual-fees-bar-track {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  justify-content: center;
+  border-bottom: 1px solid var(--bg-glass-border);
+}
+.annual-fees-bar-track span { width: 65%; border-radius: 3px 3px 0 0; background: var(--accent-gold); }
+.annual-fees-months time, .annual-fees-card-value :is(time, span) { color: var(--text-secondary); }
+
+.annual-fees-cards { list-style: none; margin-bottom: var(--space-sm); }
+.annual-fees-cards li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--bg-glass-border);
+  font-size: 0.875rem;
+}
+.annual-fees-cards a { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
+.annual-fees-card-value { display: grid; text-align: right; }
+.annual-fees-card-value :is(time, span) { font-size: 0.75rem; }
+
+@media (min-width: 580px) and (max-width: 779px), (min-width: 1200px) {
+  .annual-fees-months { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+}

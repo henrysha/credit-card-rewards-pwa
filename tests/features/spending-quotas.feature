@@ -129,3 +129,13 @@ Feature: Earning quota tracking and Rewards fallback
     Given the rewards date is "2027-01-01"
     And I have added the "Chase Freedom" card
     Then writing a quota for "Chase Freedom" with stale periodKey "2026-Q4" should fail without saving
+
+  Scenario: Stale UI action after midnight rollover rejects with toast and writes nothing
+    Given the rewards date is "2026-12-31"
+    And I have added the "Chase Freedom" card
+    When I navigate to the "Dashboard"
+    Then the "Groceries" recommendation should show inline quota progress "Q4 2026: $0 / $1,500"
+    When the underlying effective date advances to "2027-01-01" without re-rendering
+    And I click "Mark full" on the "Groceries" inline quota
+    Then I should see the toast message "Quota period changed"
+    And the database should have 0 spending quotas

@@ -95,7 +95,6 @@ export function SpendingQuotasSection({
         periodKey: pool.periodKey,
         capAmount: pool.capAmount,
         spentAmount: parsed,
-        now,
       });
       clearDraft(key);
       showToast(`${pool.capLabel} spend updated`);
@@ -115,7 +114,6 @@ export function SpendingQuotasSection({
         capResetBasis: pool.capResetBasis,
         periodKey: pool.periodKey,
         capAmount: pool.capAmount,
-        now,
       });
       clearDraft(key);
       showToast(`${pool.capLabel} marked full`);
@@ -135,7 +133,6 @@ export function SpendingQuotasSection({
         capResetBasis: pool.capResetBasis,
         periodKey: pool.periodKey,
         capAmount: pool.capAmount,
-        now,
       });
       clearDraft(key);
       showToast(`${pool.capLabel} reset to $0`);

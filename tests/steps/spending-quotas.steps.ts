@@ -268,3 +268,18 @@ Then(
     expect(result.count).toBe(0);
   },
 );
+
+When(
+  'the underlying effective date advances to {string} without re-rendering',
+  async function (nextDate: string) {
+    await this.page.evaluate((dateStr: string) => {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      (window as unknown as { __mockDate?: Date }).__mockDate = new Date(y, m - 1, d, 0, 0, 5);
+      sessionStorage.setItem('mock_date', dateStr);
+    }, nextDate);
+  },
+);
+
+Then('I should see the toast message {string}', async function (expectedText: string) {
+  await expect(this.page.locator('.toast')).toContainText(expectedText, { timeout: 5000 });
+});

@@ -574,16 +574,18 @@ export async function upsertSpendingQuota(params: {
   spentAmount: number;
   periodKey?: string;
   capResetBasis?: CapResetBasis;
-  now?: Date;
 }): Promise<number | undefined> {
-  const effectiveNow = params.now ?? getEffectiveDate();
   const spentAmount = sanitizeSpentAmount(params.spentAmount);
   const capAmount = Number.isFinite(params.capAmount) && params.capAmount > 0 ? params.capAmount : 0;
-  const updatedAt = effectiveNow.toISOString();
 
   return db.transaction('rw', [db.cards, db.spendingQuotas], async () => {
     const card = await db.cards.get(params.cardId);
     if (!card || card.status !== 'active') return undefined;
+
+    // Sample the effective date inside the transaction so a stale render-time
+    // timestamp can never write into a superseded period after rollover.
+    const effectiveNow = getEffectiveDate();
+    const updatedAt = effectiveNow.toISOString();
 
     const template = getCardTemplate(card.cardTemplateId);
     const matchingRate = template?.earningRates.find(r => r.capGroup === params.capGroup);
@@ -635,7 +637,6 @@ export async function markSpendingQuotaFull(params: {
   capAmount: number;
   periodKey?: string;
   capResetBasis?: CapResetBasis;
-  now?: Date;
 }): Promise<number | undefined> {
   return upsertSpendingQuota({ ...params, spentAmount: params.capAmount });
 }
@@ -647,7 +648,6 @@ export async function resetSpendingQuota(params: {
   capAmount: number;
   periodKey?: string;
   capResetBasis?: CapResetBasis;
-  now?: Date;
 }): Promise<number | undefined> {
   return upsertSpendingQuota({ ...params, spentAmount: 0 });
 }

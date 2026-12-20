@@ -80,7 +80,6 @@ export function BestCardSection() {
         capResetBasis: quota.capResetBasis,
         periodKey: quota.periodKey,
         capAmount: quota.capAmount,
-        now,
       });
       setEditingState(null);
       showToast(`${quota.capLabel} marked full`);
@@ -99,7 +98,6 @@ export function BestCardSection() {
         capResetBasis: quota.capResetBasis,
         periodKey: quota.periodKey,
         capAmount: quota.capAmount,
-        now,
       });
       setEditingState(null);
       showToast(`${quota.capLabel} reset to $0`);
@@ -129,7 +127,6 @@ export function BestCardSection() {
         periodKey: quota.periodKey,
         capAmount: quota.capAmount,
         spentAmount: parsed,
-        now,
       });
       setEditingState(null);
       showToast(`${quota.capLabel} spend updated`);

@@ -364,29 +364,31 @@ export async function updateCard(
           effectiveNow,
         );
         const updatedAt = effectiveNow.toISOString();
-        for (const { capGroup, oldPeriodKey, newPeriodKey } of migrations) {
-          const oldRow = await db.spendingQuotas
-            .where('[cardId+capGroup+periodKey]')
-            .equals([cardId, capGroup, oldPeriodKey])
-            .first();
-          if (!oldRow?.id) continue;
+        for (const { capGroup, candidateOldPeriodKeys, newPeriodKey } of migrations) {
+          for (const oldPeriodKey of candidateOldPeriodKeys) {
+            const oldRow = await db.spendingQuotas
+              .where('[cardId+capGroup+periodKey]')
+              .equals([cardId, capGroup, oldPeriodKey])
+              .first();
+            if (!oldRow?.id) continue;
 
-          const existingNewRow = await db.spendingQuotas
-            .where('[cardId+capGroup+periodKey]')
-            .equals([cardId, capGroup, newPeriodKey])
-            .first();
+            const existingNewRow = await db.spendingQuotas
+              .where('[cardId+capGroup+periodKey]')
+              .equals([cardId, capGroup, newPeriodKey])
+              .first();
 
-          if (existingNewRow?.id !== undefined) {
-            await db.spendingQuotas.update(existingNewRow.id, {
-              spentAmount: Math.max(oldRow.spentAmount, existingNewRow.spentAmount),
-              updatedAt,
-            });
-            await db.spendingQuotas.delete(oldRow.id);
-          } else {
-            await db.spendingQuotas.update(oldRow.id, {
-              periodKey: newPeriodKey,
-              updatedAt,
-            });
+            if (existingNewRow?.id !== undefined) {
+              await db.spendingQuotas.update(existingNewRow.id, {
+                spentAmount: Math.max(oldRow.spentAmount, existingNewRow.spentAmount),
+                updatedAt,
+              });
+              await db.spendingQuotas.delete(oldRow.id);
+            } else {
+              await db.spendingQuotas.update(oldRow.id, {
+                periodKey: newPeriodKey,
+                updatedAt,
+              });
+            }
           }
         }
       }
@@ -583,10 +585,21 @@ export async function upsertSpendingQuota(params: {
     const card = await db.cards.get(params.cardId);
     if (!card || card.status !== 'active') return undefined;
 
-    const periodKey = params.periodKey ?? getPeriodKey(params.capPeriod, effectiveNow, {
-      capResetBasis: params.capResetBasis,
+    const template = getCardTemplate(card.cardTemplateId);
+    const matchingRate = template?.earningRates.find(r => r.capGroup === params.capGroup);
+    const effectiveResetBasis: CapResetBasis | undefined =
+      params.capResetBasis ?? matchingRate?.capResetBasis;
+
+    const expectedActivePeriodKey = getPeriodKey(params.capPeriod, effectiveNow, {
+      capResetBasis: effectiveResetBasis,
       openedDate: card.openedDate,
     });
+
+    if (params.periodKey !== undefined && params.periodKey !== expectedActivePeriodKey) {
+      throw new Error('Quota period changed — refresh and try again.');
+    }
+
+    const periodKey = expectedActivePeriodKey;
 
     const existing = await db.spendingQuotas
       .where('[cardId+capGroup+periodKey]')

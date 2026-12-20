@@ -114,3 +114,18 @@ Feature: Earning quota tracking and Rewards fallback
     Then the "gas-restaurants" quota should show the "Cap Full" badge
     When I navigate to the "Dashboard"
     Then I should see "Gas" in the best card section with "Chase Ink Business Cash" and "1x" multiplier
+
+  Scenario: Boundary-day opening date correction reconciles overlapping prior anniversary row
+    Given the rewards date is "2027-07-15"
+    And my wallet has a "Chase Ink Business Cash" opened on "2026-07-15"
+    And the "Chase Ink Business Cash" card has a maxed "gas-restaurants" quota in period "anniv-2026-07-15"
+    When I update the "Chase Ink Business Cash" opening date to "2026-07-16"
+    And I view the card detail for "Chase Ink Business Cash"
+    Then the "gas-restaurants" quota should show the "Cap Full" badge
+    When I navigate to the "Dashboard"
+    Then I should see "Gas" in the best card section with "Chase Ink Business Cash" and "1x" multiplier
+
+  Scenario: Writing a quota with a stale periodKey rejects and writes nothing
+    Given the rewards date is "2027-01-01"
+    And I have added the "Chase Freedom" card
+    Then writing a quota for "Chase Freedom" with stale periodKey "2026-Q4" should fail without saving

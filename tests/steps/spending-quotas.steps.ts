@@ -198,3 +198,73 @@ When('I update the {string} opening date to {string}', async function (cardName:
     { name: cardName, openedDate: newOpenedDate },
   );
 });
+
+Given(
+  'the {string} card has a maxed {string} quota in period {string}',
+  async function (cardName: string, capGroup: string, periodKey: string) {
+    await this.page.evaluate(
+      async ({ name, group, key }) => {
+        const database = (window as unknown as { db: typeof db }).db;
+        const cards = await database.cards.toArray();
+        const target = cards.find(c =>
+          name.toLowerCase().includes('ink business cash') ? c.cardTemplateId === 'chase-ink-cash' : c.cardTemplateId === name,
+        );
+        if (!target?.id) throw new Error(`Could not find card ${name}`);
+        await database.spendingQuotas.add({
+          cardId: target.id,
+          capGroup: group,
+          capPeriod: 'annual',
+          periodKey: key,
+          capAmount: 25000,
+          spentAmount: 25000,
+          updatedAt: '2027-07-14T12:00:00.000Z',
+        });
+      },
+      { name: cardName, group: capGroup, key: periodKey },
+    );
+  },
+);
+
+Then(
+  'writing a quota for {string} with stale periodKey {string} should fail without saving',
+  async function (cardName: string, stalePeriodKey: string) {
+    const result = await this.page.evaluate(
+      async ({ name, key }) => {
+        const w = window as unknown as {
+          db: typeof db;
+          upsertSpendingQuota: (params: {
+            cardId: number;
+            capGroup: string;
+            capPeriod: 'quarterly' | 'monthly' | 'annual';
+            capAmount: number;
+            spentAmount: number;
+            periodKey?: string;
+          }) => Promise<number | undefined>;
+        };
+        const cards = await w.db.cards.toArray();
+        const target = cards.find(c =>
+          name.toLowerCase().includes('freedom') ? c.cardTemplateId === 'chase-freedom' : c.cardTemplateId === name,
+        );
+        if (!target?.id) throw new Error(`Could not find card ${name}`);
+        let errorMessage = '';
+        try {
+          await w.upsertSpendingQuota({
+            cardId: target.id,
+            capGroup: 'rotating-quarterly',
+            capPeriod: 'quarterly',
+            capAmount: 1500,
+            spentAmount: 1200,
+            periodKey: key,
+          });
+        } catch (err) {
+          errorMessage = err instanceof Error ? err.message : String(err);
+        }
+        const count = await w.db.spendingQuotas.count();
+        return { errorMessage, count };
+      },
+      { name: cardName, key: stalePeriodKey },
+    );
+    expect(result.errorMessage).toContain('Quota period changed');
+    expect(result.count).toBe(0);
+  },
+);

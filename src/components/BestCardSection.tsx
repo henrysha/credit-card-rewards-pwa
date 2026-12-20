@@ -72,36 +72,47 @@ export function BestCardSection() {
   };
 
   const handleMarkFull = async (quota: BestCardQuotaInfo) => {
-    await markSpendingQuotaFull({
-      cardId: quota.cardId,
-      capGroup: quota.capGroup,
-      capPeriod: quota.capPeriod,
-      capResetBasis: quota.capResetBasis,
-      periodKey: quota.periodKey,
-      capAmount: quota.capAmount,
-      now,
-    });
-    setEditingState(null);
-    showToast(`${quota.capLabel} marked full`);
+    try {
+      await markSpendingQuotaFull({
+        cardId: quota.cardId,
+        capGroup: quota.capGroup,
+        capPeriod: quota.capPeriod,
+        capResetBasis: quota.capResetBasis,
+        periodKey: quota.periodKey,
+        capAmount: quota.capAmount,
+        now,
+      });
+      setEditingState(null);
+      showToast(`${quota.capLabel} marked full`);
+    } catch (err) {
+      setEditingState(null);
+      showToast(err instanceof Error ? err.message : 'Quota period changed — refresh and try again.');
+    }
   };
 
   const handleResetQuota = async (quota: BestCardQuotaInfo) => {
-    await resetSpendingQuota({
-      cardId: quota.cardId,
-      capGroup: quota.capGroup,
-      capPeriod: quota.capPeriod,
-      capResetBasis: quota.capResetBasis,
-      periodKey: quota.periodKey,
-      capAmount: quota.capAmount,
-      now,
-    });
-    setEditingState(null);
-    showToast(`${quota.capLabel} reset to $0`);
+    try {
+      await resetSpendingQuota({
+        cardId: quota.cardId,
+        capGroup: quota.capGroup,
+        capPeriod: quota.capPeriod,
+        capResetBasis: quota.capResetBasis,
+        periodKey: quota.periodKey,
+        capAmount: quota.capAmount,
+        now,
+      });
+      setEditingState(null);
+      showToast(`${quota.capLabel} reset to $0`);
+    } catch (err) {
+      setEditingState(null);
+      showToast(err instanceof Error ? err.message : 'Quota period changed — refresh and try again.');
+    }
   };
 
   const handleSaveInlineSpend = async (quota: BestCardQuotaInfo) => {
     if (!editingState || editingState.periodKey !== quota.periodKey) {
       setEditingState(null);
+      showToast('Quota period changed — refresh and try again.');
       return;
     }
     const parsed = Number(editingState.value);
@@ -109,18 +120,23 @@ export function BestCardSection() {
       showToast('Enter a valid non-negative dollar amount');
       return;
     }
-    await upsertSpendingQuota({
-      cardId: quota.cardId,
-      capGroup: quota.capGroup,
-      capPeriod: quota.capPeriod,
-      capResetBasis: quota.capResetBasis,
-      periodKey: quota.periodKey,
-      capAmount: quota.capAmount,
-      spentAmount: parsed,
-      now,
-    });
-    setEditingState(null);
-    showToast(`${quota.capLabel} spend updated`);
+    try {
+      await upsertSpendingQuota({
+        cardId: quota.cardId,
+        capGroup: quota.capGroup,
+        capPeriod: quota.capPeriod,
+        capResetBasis: quota.capResetBasis,
+        periodKey: quota.periodKey,
+        capAmount: quota.capAmount,
+        spentAmount: parsed,
+        now,
+      });
+      setEditingState(null);
+      showToast(`${quota.capLabel} spend updated`);
+    } catch (err) {
+      setEditingState(null);
+      showToast(err instanceof Error ? err.message : 'Quota period changed — refresh and try again.');
+    }
   };
 
   if (cardInputs.length === 0 || bestCards.length === 0) return null;

@@ -69,6 +69,14 @@ export function SpendingQuotasSection({
     showToast(`3x bonus category set to ${choice === 'dining' ? 'Dining' : 'Grocery'}`);
   };
 
+  const clearDraft = (key: string) => {
+    setDrafts(prev => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const handleSave = async (pool: CardCapPool) => {
     const key = getDraftKey(pool);
     const raw = drafts[key];
@@ -78,60 +86,63 @@ export function SpendingQuotasSection({
       showToast('Enter a valid non-negative dollar amount');
       return;
     }
-    await upsertSpendingQuota({
-      cardId,
-      capGroup: pool.capGroup,
-      capPeriod: pool.capPeriod,
-      capResetBasis: pool.capResetBasis,
-      periodKey: pool.periodKey,
-      capAmount: pool.capAmount,
-      spentAmount: parsed,
-      now,
-    });
-    setDrafts(prev => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-    showToast(`${pool.capLabel} spend updated`);
+    try {
+      await upsertSpendingQuota({
+        cardId,
+        capGroup: pool.capGroup,
+        capPeriod: pool.capPeriod,
+        capResetBasis: pool.capResetBasis,
+        periodKey: pool.periodKey,
+        capAmount: pool.capAmount,
+        spentAmount: parsed,
+        now,
+      });
+      clearDraft(key);
+      showToast(`${pool.capLabel} spend updated`);
+    } catch (err) {
+      clearDraft(key);
+      showToast(err instanceof Error ? err.message : 'Quota period changed — refresh and try again.');
+    }
   };
 
   const handleMarkFull = async (pool: CardCapPool) => {
-    await markSpendingQuotaFull({
-      cardId,
-      capGroup: pool.capGroup,
-      capPeriod: pool.capPeriod,
-      capResetBasis: pool.capResetBasis,
-      periodKey: pool.periodKey,
-      capAmount: pool.capAmount,
-      now,
-    });
     const key = getDraftKey(pool);
-    setDrafts(prev => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-    showToast(`${pool.capLabel} marked full`);
+    try {
+      await markSpendingQuotaFull({
+        cardId,
+        capGroup: pool.capGroup,
+        capPeriod: pool.capPeriod,
+        capResetBasis: pool.capResetBasis,
+        periodKey: pool.periodKey,
+        capAmount: pool.capAmount,
+        now,
+      });
+      clearDraft(key);
+      showToast(`${pool.capLabel} marked full`);
+    } catch (err) {
+      clearDraft(key);
+      showToast(err instanceof Error ? err.message : 'Quota period changed — refresh and try again.');
+    }
   };
 
   const handleReset = async (pool: CardCapPool) => {
-    await resetSpendingQuota({
-      cardId,
-      capGroup: pool.capGroup,
-      capPeriod: pool.capPeriod,
-      capResetBasis: pool.capResetBasis,
-      periodKey: pool.periodKey,
-      capAmount: pool.capAmount,
-      now,
-    });
     const key = getDraftKey(pool);
-    setDrafts(prev => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-    showToast(`${pool.capLabel} reset to $0`);
+    try {
+      await resetSpendingQuota({
+        cardId,
+        capGroup: pool.capGroup,
+        capPeriod: pool.capPeriod,
+        capResetBasis: pool.capResetBasis,
+        periodKey: pool.periodKey,
+        capAmount: pool.capAmount,
+        now,
+      });
+      clearDraft(key);
+      showToast(`${pool.capLabel} reset to $0`);
+    } catch (err) {
+      clearDraft(key);
+      showToast(err instanceof Error ? err.message : 'Quota period changed — refresh and try again.');
+    }
   };
 
   return (

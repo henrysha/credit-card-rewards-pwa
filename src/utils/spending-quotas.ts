@@ -335,12 +335,27 @@ export function formatCurrency(amount: number): string {
 
 export interface AnniversaryPeriodMigration {
   capGroup: string;
-  oldPeriodKey: string;
+  candidateOldPeriodKeys: string[];
   newPeriodKey: string;
+}
+
+function getAnniversaryWindow(
+  openedDate: string,
+  periodStartKey: string,
+): { start: string; end: string } | undefined {
+  if (!isValidIsoCalendarDate(openedDate) || !periodStartKey.startsWith('anniv-')) return undefined;
+  const start = periodStartKey.slice('anniv-'.length);
+  if (!isValidIsoCalendarDate(start)) return undefined;
+  const [, openMonthStr, openDayStr] = openedDate.split('-');
+  const startYear = Number(start.slice(0, 4));
+  const end = anniversaryDateInYear(startYear + 1, Number(openMonthStr) - 1, Number(openDayStr));
+  return { start, end };
 }
 
 /**
  * Compute active anniversary-pool periodKey transitions when a card's openedDate changes.
+ * Includes the old active key and, when the date correction crosses the anniversary boundary
+ * so the new active window overlaps the prior anniversary window, includes that prior key too.
  * Also handles migrating from 'manual-anniversary' when an unparseable date is fixed.
  */
 export function getAnniversaryPeriodMigrations(
@@ -357,7 +372,7 @@ export function getAnniversaryPeriodMigrations(
     if (seenGroups.has(rate.capGroup)) continue;
     seenGroups.add(rate.capGroup);
 
-    const oldPeriodKey = getPeriodKey('annual', now, {
+    const oldActivePeriodKey = getPeriodKey('annual', now, {
       capResetBasis: 'anniversary',
       openedDate: oldOpenedDate,
     });
@@ -366,8 +381,39 @@ export function getAnniversaryPeriodMigrations(
       openedDate: newOpenedDate,
     });
 
-    if (oldPeriodKey !== newPeriodKey) {
-      migrations.push({ capGroup: rate.capGroup, oldPeriodKey, newPeriodKey });
+    const candidateOldPeriodKeys: string[] = [];
+    if (oldActivePeriodKey !== newPeriodKey) {
+      candidateOldPeriodKeys.push(oldActivePeriodKey);
+    }
+
+    // If the date correction crosses the anniversary boundary (e.g. openedDate 2026-07-15 -> 2026-07-16
+    // edited on 2027-07-15), the new active window [2026-07-16, 2027-07-16) overlaps the prior
+    // anniversary window [2026-07-15, 2027-07-15) under the old openedDate. Include that prior key.
+    if (
+      oldOpenedDate &&
+      newOpenedDate &&
+      oldActivePeriodKey.startsWith('anniv-') &&
+      newPeriodKey.startsWith('anniv-')
+    ) {
+      const oldActiveStart = oldActivePeriodKey.slice('anniv-'.length);
+      const oldStartYear = Number(oldActiveStart.slice(0, 4));
+      const [, oldMonthStr, oldDayStr] = oldOpenedDate.split('-');
+      const oldPriorStart = anniversaryDateInYear(oldStartYear - 1, Number(oldMonthStr) - 1, Number(oldDayStr));
+      const oldPriorKey = `anniv-${oldPriorStart}`;
+      const newWindow = getAnniversaryWindow(newOpenedDate, newPeriodKey);
+      if (
+        newWindow &&
+        oldPriorKey !== newPeriodKey &&
+        !candidateOldPeriodKeys.includes(oldPriorKey) &&
+        oldPriorStart < newWindow.end &&
+        newWindow.start < oldActiveStart
+      ) {
+        candidateOldPeriodKeys.push(oldPriorKey);
+      }
+    }
+
+    if (candidateOldPeriodKeys.length > 0) {
+      migrations.push({ capGroup: rate.capGroup, candidateOldPeriodKeys, newPeriodKey });
     }
   }
 

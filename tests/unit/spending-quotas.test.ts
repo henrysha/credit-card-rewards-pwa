@@ -284,15 +284,16 @@ describe('Shared vs. independent cap pools & Rewards fallback', () => {
     // Reconciling unparseable openedDate -> valid ISO date migrates manual-anniversary -> anniv-2026-07-15
     const fixMigrations = getAnniversaryPeriodMigrations(inkCash, '07/15/2025', '2025-07-15', dec20);
     assert.deepEqual(fixMigrations, [
-      { capGroup: 'office-internet-cable-phone', oldPeriodKey: 'manual-anniversary', newPeriodKey: 'anniv-2026-07-15' },
-      { capGroup: 'gas-restaurants', oldPeriodKey: 'manual-anniversary', newPeriodKey: 'anniv-2026-07-15' },
+      { capGroup: 'office-internet-cable-phone', candidateOldPeriodKeys: ['manual-anniversary'], newPeriodKey: 'anniv-2026-07-15' },
+      { capGroup: 'gas-restaurants', candidateOldPeriodKeys: ['manual-anniversary'], newPeriodKey: 'anniv-2026-07-15' },
     ]);
 
     // Correcting openedDate from July 15 to July 16 in December migrates anniv-2026-07-15 -> anniv-2026-07-16
+    // without pulling in unrelated 2025 historical rows
     const shiftMigrations = getAnniversaryPeriodMigrations(inkCash, '2025-07-15', '2025-07-16', dec20);
     assert.deepEqual(shiftMigrations, [
-      { capGroup: 'office-internet-cable-phone', oldPeriodKey: 'anniv-2026-07-15', newPeriodKey: 'anniv-2026-07-16' },
-      { capGroup: 'gas-restaurants', oldPeriodKey: 'anniv-2026-07-15', newPeriodKey: 'anniv-2026-07-16' },
+      { capGroup: 'office-internet-cable-phone', candidateOldPeriodKeys: ['anniv-2026-07-15'], newPeriodKey: 'anniv-2026-07-16' },
+      { capGroup: 'gas-restaurants', candidateOldPeriodKeys: ['anniv-2026-07-15'], newPeriodKey: 'anniv-2026-07-16' },
     ]);
 
     // After applying the migration, maxed spend remains active in Rewards under the new periodKey
@@ -303,6 +304,28 @@ describe('Shared vs. independent cap pools & Rewards fallback', () => {
     );
     assert.equal(afterMigration.find(r => r.category === 'Gas')?.multiplier, 1);
     assert.equal(afterMigration.find(r => r.category === 'Gas')?.cappedBypass?.multiplier, 2);
+  });
+
+  test('Boundary-day openedDate correction reconciles overlapping prior anniversary row', () => {
+    const inkCash = getTemplate('chase-ink-cash');
+    const boundaryDay = new Date(2027, 6, 15, 12, 0, 0); // 2027-07-15
+
+    // On 2027-07-15 with openedDate 2026-07-15, oldActive is anniv-2027-07-15 (empty),
+    // while maxed spend lives in anniv-2026-07-15. Correcting openedDate to 2026-07-16
+    // makes anniv-2026-07-16 active, which overlaps anniv-2026-07-15.
+    const migrations = getAnniversaryPeriodMigrations(inkCash, '2026-07-15', '2026-07-16', boundaryDay);
+    const gasMigration = migrations.find(m => m.capGroup === 'gas-restaurants')!;
+    assert.equal(gasMigration.newPeriodKey, 'anniv-2026-07-16');
+    assert.ok(gasMigration.candidateOldPeriodKeys.includes('anniv-2026-07-15'));
+
+    // After migrating anniv-2026-07-15 -> anniv-2026-07-16, Rewards keeps Gas capped on 2027-07-15
+    const reconciled = [makeQuota(37, 'gas-restaurants', 'annual', 'anniv-2026-07-16', 25000, 25000)];
+    const results = getBestCardPerCategory(
+      [{ template: inkCash, userCardId: 37, openedDate: '2026-07-16', spendingQuotas: reconciled }],
+      boundaryDay,
+    );
+    assert.equal(results.find(r => r.category === 'Gas')?.multiplier, 1);
+    assert.equal(results.find(r => r.category === 'Gas')?.cappedBypass?.multiplier, 2);
   });
 
   test('Citi Custom Cash stays full across calendar month boundaries until manually reset', () => {

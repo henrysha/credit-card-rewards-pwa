@@ -19,6 +19,12 @@ export const freedomQuarterlySchedule: QuarterlyRewards[] = [{
   activationDeadline: '2027-03-14',
   categories: ['Grocery Stores (excluding Walmart and Target)', 'Top Streaming Services'],
   source: 'https://creditcards.chase.com/cash-back-credit-cards/freedom/flex',
+}, {
+  start: '2027-04-01',
+  end: '2027-06-30',
+  activationDeadline: '2027-06-14',
+  categories: ['Gas Stations', 'Public Transit', 'EV Charging', 'Live Entertainment'],
+  source: 'https://media.chase.com/news/chase-freedom-2027-q1-categories',
 }];
 
 export const freedomFlexQuarterlySchedule: QuarterlyRewards[] = freedomQuarterlySchedule.map(quarter =>

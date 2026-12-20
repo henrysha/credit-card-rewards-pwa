@@ -17,11 +17,21 @@ Feature: Actual quarterly rotating categories
       | Chase Freedom      |
       | Chase Freedom Flex |
 
-  Scenario: Missing quarter does not reuse expired categories
+  Scenario: Published Q2 2027 categories show on Freedom cards
     Given the rewards date is "2027-04-01"
     And I have added the "Chase Freedom" card
     When I view the card detail for "Chase Freedom"
-    Then the rotating rewards section should have no published categories for "Q2 2027"
+    Then the rotating rewards section should show the published Q2 2027 categories
+    And the quarterly earning rates should show "Q2 2027"
+    And the quarterly earning rates should show "Activate by 2027-06-14"
+    When I navigate to the "Dashboard"
+    Then I should see "Gas" in the best card section with "Chase Freedom" and "5x" multiplier
+
+  Scenario: Missing quarter does not reuse expired categories
+    Given the rewards date is "2027-07-01"
+    And I have added the "Chase Freedom" card
+    When I view the card detail for "Chase Freedom"
+    Then the rotating rewards section should have no published categories for "Q3 2027"
     And the quarterly earning rates should show "Current quarter categories not available."
     When I navigate to the "Dashboard"
     Then I should see "Gas" in the best card section with "Chase Freedom" and "1x" multiplier

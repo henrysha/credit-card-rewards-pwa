@@ -124,6 +124,22 @@ Then('the rotating rewards section should show the published Q1 2027 categories'
   await expect(section).not.toContainText('No categories set');
 });
 
+Then('the rotating rewards section should show the published Q2 2027 categories', async function () {
+  const section = this.page.getByTestId('quarterly-rewards-section');
+  const published = section.getByTestId('published-quarterly-rewards');
+  await expect(section).toContainText('Current Quarter (Q2 2027)');
+  await expect(published.locator('.earning-rate')).toHaveCount(4);
+  for (const category of ['Gas Stations', 'Public Transit', 'EV Charging', 'Live Entertainment']) {
+    const row = published.locator('.earning-rate').filter({ hasText: category });
+    await expect(row.locator('.earning-category')).toHaveText(category);
+    await expect(row.locator('.earning-multiplier')).toHaveText('5x');
+  }
+  await expect(published).toContainText('Activation required with Chase');
+  await expect(published).toContainText('Activate by 2027-06-14');
+  await expect(published.locator('button')).toHaveCount(0);
+  await expect(section).not.toContainText('No categories set');
+});
+
 Then('the rotating rewards section should have no published categories for {string}', async function (quarterLabel: string) {
   const section = this.page.getByTestId('quarterly-rewards-section');
   await expect(section.getByTestId('published-quarterly-rewards')).toHaveCount(0);

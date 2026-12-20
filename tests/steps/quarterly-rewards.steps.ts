@@ -252,7 +252,7 @@ Given(/^the current date is in March$/, async function () {
   });
   this.page = await this.context.newPage();
   // Install deterministic clock in mid-March 2027 before navigation, so the next
-  // quarter boundary lands on 2027-04-01, a quarter with no published categories.
+  // quarter boundary lands on 2027-04-01 (Q2 2027, published categories).
   await this.page.clock.install({ time: new Date('2027-03-15T12:00:00Z') });
   await this.page.goto(`${this.baseUrl}?test_db=${this.testDbId}`);
   await this.page.evaluate((id: string) => {

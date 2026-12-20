@@ -47,6 +47,15 @@ export interface QuarterlyRewards {
   source: string;
 }
 
+/** Cap reset period for earning rate spending quotas */
+export type CapPeriod = 'quarterly' | 'monthly' | 'annual';
+
+/** How a capped earning pool resets between periods */
+export type CapResetBasis = 'calendar' | 'anniversary' | 'manual';
+
+/** Selectable 3x bonus category for Bilt Obsidian */
+export type BiltObsidianBonusCategory = 'dining' | 'grocery';
+
 export interface EarningRate {
   category: string;
   multiplier: number;
@@ -54,6 +63,15 @@ export interface EarningRate {
   /** Exact recommendation category for a scoped quarterly offer. */
   recommendationCategory?: string;
   limit?: string; // e.g. "$25K/yr", "first $500/cycle"
+  /** Structured earning-cap metadata for quota tracking & fallback. */
+  capAmount?: number;
+  capPeriod?: CapPeriod;
+  capGroup?: string;
+  capLabel?: string;
+  capResetBasis?: CapResetBasis;
+  capResetLabel?: string;
+  /** Optional selectable bonus category group (e.g. Bilt Obsidian Dining vs Grocery). */
+  bonusChoiceGroup?: BiltObsidianBonusCategory;
 }
 
 export interface PerkTemplate {
@@ -137,6 +155,8 @@ export interface UserCard {
   status: 'active' | 'closed' | 'product-changed';
   closedDate?: string;
   notes?: string;
+  /** User-selected 3x bonus category for cards like Bilt Obsidian ('dining' | 'grocery'). */
+  selectedBonusCategory?: BiltObsidianBonusCategory;
 }
 
 export interface SignupBonus {
@@ -176,10 +196,23 @@ export interface QuarterlyReward {
   category: string;         // e.g. "Gas", "Amazon.com"
   multiplier: number;       // default 5
   limit?: string;           // e.g. "Up to $1,500/quarter"
+  capAmount?: number;       // structured cap in dollars (parsed from limit or user-entered)
+  capGroup?: string;        // shared cap pool identifier (e.g. "rotating-quarterly")
   quarter: number;          // 1, 2, 3, or 4
   year: number;             // e.g. 2026
   status: 'active' | 'queued' | 'expired';
   startDate: string;        // ISO date (YYYY-MM-DD)
   endDate: string;          // ISO date (YYYY-MM-DD)
   notes?: string;
+}
+
+export interface SpendingQuota {
+  id?: number;
+  cardId: number;           // FK to UserCard.id
+  capGroup: string;
+  capPeriod: CapPeriod;
+  periodKey: string;        // 'YYYY-Q#' | 'YYYY-MM' | 'YYYY'
+  capAmount: number;
+  spentAmount: number;
+  updatedAt: string;        // ISO timestamp
 }

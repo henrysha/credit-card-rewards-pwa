@@ -2,10 +2,22 @@ import { db } from './database';
 import { cardFamilyLabels } from './card-families';
 import type { CardFamilyId } from './card-families';
 import { cardTemplates, churningRules } from './seed-data';
-import type { UserCard, SignupBonus, UserPerk, CardTemplate, PerkTemplate, RenewalPeriod } from './types';
+import type {
+  BiltObsidianBonusCategory,
+  CapPeriod,
+  CapResetBasis,
+  CardTemplate,
+  PerkTemplate,
+  RenewalPeriod,
+  SignupBonus,
+  SpendingQuota,
+  UserCard,
+  UserPerk,
+} from './types';
 import { isPerkAvailable, isPerkOffered, isUserPerkAvailable, getRetiredPerkEntitlementEnd } from '../utils/perk-availability';
 import { evaluateChase524 } from '../utils/churning';
 import { getEffectiveDate, getLocalDateString, hasRotatingRewards, parseDate } from '../utils/quarterly-rewards';
+import { getAnniversaryPeriodMigrations, getPeriodKey, sanitizeSpentAmount } from '../utils/spending-quotas';
 
 // ── Helpers for computing renewal dates ──
 
@@ -93,6 +105,10 @@ if (typeof window !== 'undefined') {
     getFamilyTemplates: typeof getFamilyTemplates;
     getFamilyHistory: typeof getFamilyHistory;
     isFamilyEligible: typeof isFamilyEligible;
+    upsertSpendingQuota: typeof upsertSpendingQuota;
+    markSpendingQuotaFull: typeof markSpendingQuotaFull;
+    resetSpendingQuota: typeof resetSpendingQuota;
+    updateCard: typeof updateCard;
   };
   w.refreshExpiredPerks = refreshExpiredPerks;
   w.syncCardPerks = syncCardPerks;
@@ -103,6 +119,10 @@ if (typeof window !== 'undefined') {
   w.getFamilyTemplates = getFamilyTemplates;
   w.getFamilyHistory = getFamilyHistory;
   w.isFamilyEligible = isFamilyEligible;
+  w.upsertSpendingQuota = upsertSpendingQuota;
+  w.markSpendingQuotaFull = markSpendingQuotaFull;
+  w.resetSpendingQuota = resetSpendingQuota;
+  w.updateCard = updateCard;
 }
 
 // ── Card operations ──
@@ -262,10 +282,17 @@ export async function addCard(
 }
 
 export async function removeCard(cardId: number): Promise<void> {
-  await db.quarterlyRewards.where('cardId').equals(cardId).delete();
-  await db.perks.where('cardId').equals(cardId).delete();
-  await db.signupBonuses.where('cardId').equals(cardId).delete();
-  await db.cards.delete(cardId);
+  await db.transaction(
+    'rw',
+    [db.cards, db.signupBonuses, db.perks, db.quarterlyRewards, db.spendingQuotas],
+    async () => {
+      await db.spendingQuotas.where('cardId').equals(cardId).delete();
+      await db.quarterlyRewards.where('cardId').equals(cardId).delete();
+      await db.perks.where('cardId').equals(cardId).delete();
+      await db.signupBonuses.where('cardId').equals(cardId).delete();
+      await db.cards.delete(cardId);
+    },
+  );
 }
 
 export async function saveCardClosureDate(cardId: number, closedDate: string, expectedStatus: 'active' | 'closed'): Promise<void> {
@@ -283,7 +310,13 @@ export async function saveCardClosureDate(cardId: number, closedDate: string, ex
 
 export async function updateCard(
   cardId: number,
-  updates: { nickname?: string; lastFourDigits?: string; annualFeeDate?: string; openedDate?: string }
+  updates: {
+    nickname?: string;
+    lastFourDigits?: string;
+    annualFeeDate?: string;
+    openedDate?: string;
+    selectedBonusCategory?: BiltObsidianBonusCategory;
+  }
 ): Promise<void> {
   if (updates.openedDate !== undefined) {
     if (!isCalendarDate(updates.openedDate) || updates.openedDate > getLocalDateString()) {
@@ -291,7 +324,7 @@ export async function updateCard(
     }
   }
 
-  await db.transaction('rw', db.cards, db.signupBonuses, async () => {
+  await db.transaction('rw', [db.cards, db.signupBonuses, db.spendingQuotas], async () => {
     const card = await db.cards.get(cardId);
     if (!card) return;
 
@@ -301,20 +334,62 @@ export async function updateCard(
     }
 
     if (updates.openedDate !== undefined && updates.openedDate !== card.openedDate) {
-      const bonuses = await db.signupBonuses.where('cardId').equals(cardId).toArray();
-      for (const bonus of bonuses) {
-        const template = getCardTemplate(bonus.cardTemplateId);
-        if (!template || bonus.completed || bonus.targetSpend <= 0 || !bonus.id) continue;
-        const offer = template.signupBonus;
-        const originalDeadline = bonusDeadline(card.openedDate, offer);
-        const legacyDeadline = offer.timeMonths === undefined
-          ? undefined
-          : addMonths(new Date(card.openedDate), offer.timeMonths).toISOString().split('T')[0];
-        // Only adjust deadlines that still match the generated default.
-        if (bonus.deadline === originalDeadline || bonus.deadline === legacyDeadline) {
-          await db.signupBonuses.update(bonus.id, {
-            deadline: bonusDeadline(updates.openedDate, offer),
-          });
+      if (isCalendarDate(card.openedDate)) {
+        const bonuses = await db.signupBonuses.where('cardId').equals(cardId).toArray();
+        for (const bonus of bonuses) {
+          const template = getCardTemplate(bonus.cardTemplateId);
+          if (!template || bonus.completed || bonus.targetSpend <= 0 || !bonus.id) continue;
+          const offer = template.signupBonus;
+          const originalDeadline = bonusDeadline(card.openedDate, offer);
+          const legacyDeadline = offer.timeMonths === undefined
+            ? undefined
+            : addMonths(new Date(card.openedDate), offer.timeMonths).toISOString().split('T')[0];
+          // Only adjust deadlines that still match the generated default.
+          if (bonus.deadline === originalDeadline || bonus.deadline === legacyDeadline) {
+            await db.signupBonuses.update(bonus.id, {
+              deadline: bonusDeadline(updates.openedDate, offer),
+            });
+          }
+        }
+      }
+
+      // Reconcile active anniversary-based spending quota rows to the new periodKey
+      const cardTemplate = getCardTemplate(card.cardTemplateId);
+      if (cardTemplate) {
+        const effectiveNow = getEffectiveDate();
+        const migrations = getAnniversaryPeriodMigrations(
+          cardTemplate,
+          card.openedDate,
+          updates.openedDate,
+          effectiveNow,
+        );
+        const updatedAt = effectiveNow.toISOString();
+        for (const { capGroup, candidateOldPeriodKeys, newPeriodKey } of migrations) {
+          for (const oldPeriodKey of candidateOldPeriodKeys) {
+            const oldRow = await db.spendingQuotas
+              .where('[cardId+capGroup+periodKey]')
+              .equals([cardId, capGroup, oldPeriodKey])
+              .first();
+            if (!oldRow?.id) continue;
+
+            const existingNewRow = await db.spendingQuotas
+              .where('[cardId+capGroup+periodKey]')
+              .equals([cardId, capGroup, newPeriodKey])
+              .first();
+
+            if (existingNewRow?.id !== undefined) {
+              await db.spendingQuotas.update(existingNewRow.id, {
+                spentAmount: Math.max(oldRow.spentAmount, existingNewRow.spentAmount),
+                updatedAt,
+              });
+              await db.spendingQuotas.delete(oldRow.id);
+            } else {
+              await db.spendingQuotas.update(oldRow.id, {
+                periodKey: newPeriodKey,
+                updatedAt,
+              });
+            }
+          }
         }
       }
     }
@@ -405,8 +480,9 @@ export async function productChangeCard(
   });
   if (!updated) throw new Error('Only active cards can be product changed.');
 
-  // 2. Remove old card's un-used perks so they do not linger in active perks tracker
+  // 2. Remove old card's un-used perks and spending quotas so they do not linger
   await db.perks.where('cardId').equals(cardId).and(p => !p.used).delete();
+  await db.spendingQuotas.where('cardId').equals(cardId).delete();
 
   // 3. Create new active card preserving account history
   const newCardId = await db.cards.add({
@@ -486,6 +562,94 @@ export async function updateBonusSpend(bonusId: number, newSpend: number): Promi
     completed,
     completedDate: completed && !bonus.completed ? new Date().toISOString().split('T')[0] : bonus.completedDate,
   });
+}
+
+// ── Spending Quota operations ──
+
+export async function upsertSpendingQuota(params: {
+  cardId: number;
+  capGroup: string;
+  capPeriod: CapPeriod;
+  capAmount: number;
+  spentAmount: number;
+  periodKey?: string;
+  capResetBasis?: CapResetBasis;
+}): Promise<number | undefined> {
+  const spentAmount = sanitizeSpentAmount(params.spentAmount);
+  const capAmount = Number.isFinite(params.capAmount) && params.capAmount > 0 ? params.capAmount : 0;
+
+  return db.transaction('rw', [db.cards, db.spendingQuotas], async () => {
+    const card = await db.cards.get(params.cardId);
+    if (!card || card.status !== 'active') return undefined;
+
+    // Sample the effective date inside the transaction so a stale render-time
+    // timestamp can never write into a superseded period after rollover.
+    const effectiveNow = getEffectiveDate();
+    const updatedAt = effectiveNow.toISOString();
+
+    const template = getCardTemplate(card.cardTemplateId);
+    const matchingRate = template?.earningRates.find(r => r.capGroup === params.capGroup);
+    const effectiveResetBasis: CapResetBasis | undefined =
+      params.capResetBasis ?? matchingRate?.capResetBasis;
+
+    const expectedActivePeriodKey = getPeriodKey(params.capPeriod, effectiveNow, {
+      capResetBasis: effectiveResetBasis,
+      openedDate: card.openedDate,
+    });
+
+    if (params.periodKey !== undefined && params.periodKey !== expectedActivePeriodKey) {
+      throw new Error('Quota period changed — refresh and try again.');
+    }
+
+    const periodKey = expectedActivePeriodKey;
+
+    const existing = await db.spendingQuotas
+      .where('[cardId+capGroup+periodKey]')
+      .equals([params.cardId, params.capGroup, periodKey])
+      .first();
+
+    if (existing?.id !== undefined) {
+      await db.spendingQuotas.update(existing.id, {
+        capAmount,
+        spentAmount,
+        updatedAt,
+      });
+      return existing.id;
+    }
+
+    const id = await db.spendingQuotas.add({
+      cardId: params.cardId,
+      capGroup: params.capGroup,
+      capPeriod: params.capPeriod,
+      periodKey,
+      capAmount,
+      spentAmount,
+      updatedAt,
+    } as SpendingQuota);
+    return id as number;
+  });
+}
+
+export async function markSpendingQuotaFull(params: {
+  cardId: number;
+  capGroup: string;
+  capPeriod: CapPeriod;
+  capAmount: number;
+  periodKey?: string;
+  capResetBasis?: CapResetBasis;
+}): Promise<number | undefined> {
+  return upsertSpendingQuota({ ...params, spentAmount: params.capAmount });
+}
+
+export async function resetSpendingQuota(params: {
+  cardId: number;
+  capGroup: string;
+  capPeriod: CapPeriod;
+  capAmount: number;
+  periodKey?: string;
+  capResetBasis?: CapResetBasis;
+}): Promise<number | undefined> {
+  return upsertSpendingQuota({ ...params, spentAmount: 0 });
 }
 
 export async function updateSignupBonus(

@@ -46,6 +46,10 @@ export function resolveEarningRates(rates: EarningRate[], now = new Date()): Ear
       recommendationCategory: category === 'Gas Stations' ? 'Gas' : category.startsWith('Grocery Stores') ? 'Groceries' : category,
       multiplier: quarter.categoryMultipliers?.[category] ?? rate.multiplier,
       limit: `If activated by ${quarter.activationDeadline}; $1,500 combined/quarter; through ${quarter.end}`,
+      ...(rate.capAmount !== undefined ? { capAmount: rate.capAmount } : {}),
+      ...(rate.capPeriod !== undefined ? { capPeriod: rate.capPeriod } : {}),
+      ...(rate.capGroup !== undefined ? { capGroup: rate.capGroup } : {}),
+      ...(rate.capLabel !== undefined ? { capLabel: rate.capLabel } : {}),
     }));
   });
 }

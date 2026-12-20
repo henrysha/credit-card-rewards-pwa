@@ -7,6 +7,7 @@ import { CardHeader } from '../components/CardHeader';
 import CloseCardModal from '../components/CloseCardModal';
 import { SignupBonusSection } from '../components/SignupBonusSection';
 import { EarningRatesSection } from '../components/EarningRatesSection';
+import { SpendingQuotasSection } from '../components/SpendingQuotasSection';
 import { PerksSection } from '../components/PerksSection';
 import { ProductChangeModal } from '../components/ProductChangeModal';
 import { QuarterlyRewardsSection } from '../components/QuarterlyRewardsSection';
@@ -109,6 +110,14 @@ export default function CardDetail() {
         {bonus && <SignupBonusSection key={`bonus-${cardId}`} bonus={bonus} readOnly={card.status === 'closed'} />}
 
         <EarningRatesSection earningRates={template.earningRates} />
+
+        <SpendingQuotasSection
+          key={`quotas-${cardId}`}
+          card={card}
+          template={template}
+          quarterlyRewards={quarterlyRewards}
+          readOnly={card.status !== 'active'}
+        />
 
         {card.status !== 'closed' && hasRotatingRewards(template, quarterlyRewards) && (
           <QuarterlyRewardsSection key={`quarterly-${cardId}`} card={card} template={template} />

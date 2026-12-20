@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { UserCard, SignupBonus, UserPerk, QuarterlyReward } from './types';
+import type { UserCard, SignupBonus, UserPerk, QuarterlyReward, SpendingQuota } from './types';
 
 const getDbName = () => {
   if (typeof window !== 'undefined') {
@@ -20,6 +20,7 @@ const db = new Dexie(getDbName()) as Dexie & {
   signupBonuses: EntityTable<SignupBonus, 'id'>;
   perks: EntityTable<UserPerk, 'id'>;
   quarterlyRewards: EntityTable<QuarterlyReward, 'id'>;
+  spendingQuotas: EntityTable<SpendingQuota, 'id'>;
 };
 
 db.version(1).stores({
@@ -33,6 +34,14 @@ db.version(2).stores({
   signupBonuses: '++id, cardId, cardTemplateId, completed',
   perks: '++id, cardId, perkTemplateId, used, currentPeriodEnd',
   quarterlyRewards: '++id, cardId, status, quarter, year, startDate, endDate',
+});
+
+db.version(3).stores({
+  cards: '++id, cardTemplateId, status, openedDate',
+  signupBonuses: '++id, cardId, cardTemplateId, completed',
+  perks: '++id, cardId, perkTemplateId, used, currentPeriodEnd',
+  quarterlyRewards: '++id, cardId, status, quarter, year, startDate, endDate',
+  spendingQuotas: '++id, [cardId+capGroup+periodKey], cardId, capGroup, periodKey',
 });
 
 // Expose to window for BDD testing

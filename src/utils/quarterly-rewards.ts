@@ -1,5 +1,6 @@
 import { db } from '../db/database';
 import type { CardTemplate, QuarterlyReward } from '../db/types';
+import { DEFAULT_MANUAL_QUARTERLY_CAP_GROUP, parseCapAmountFromLimit } from './spending-quotas';
 
 export interface QuarterInfo {
   quarter: number;      // 1, 2, 3, 4
@@ -111,6 +112,8 @@ export async function addQuarterlyReward(
     category: string;
     multiplier?: number;
     limit?: string;
+    capAmount?: number;
+    capGroup?: string;
     quarter: number;
     year: number;
     notes?: string;
@@ -134,11 +137,22 @@ export async function addQuarterlyReward(
       ? params.limit.trim() || undefined
       : 'Up to $1,500/quarter';
 
+  const resolvedCapAmount =
+    params.capAmount !== undefined && Number.isFinite(params.capAmount) && params.capAmount > 0
+      ? params.capAmount
+      : parseCapAmountFromLimit(resolvedLimit);
+
+  const resolvedCapGroup =
+    resolvedCapAmount !== undefined
+      ? (params.capGroup?.trim() || DEFAULT_MANUAL_QUARTERLY_CAP_GROUP)
+      : undefined;
+
   const id = await db.quarterlyRewards.add({
     cardId: params.cardId,
     category: params.category.trim(),
     multiplier: params.multiplier ?? 5,
     limit: resolvedLimit,
+    ...(resolvedCapAmount !== undefined ? { capAmount: resolvedCapAmount, capGroup: resolvedCapGroup } : {}),
     quarter: params.quarter,
     year: params.year,
     status,

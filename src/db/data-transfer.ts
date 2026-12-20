@@ -1,5 +1,6 @@
 import { db } from './database';
-import type { QuarterlyReward, SignupBonus, UserCard, UserPerk } from './types';
+import type { CapPeriod, QuarterlyReward, SignupBonus, SpendingQuota, UserCard, UserPerk } from './types';
+import { isValidPeriodKey } from '../utils/spending-quotas';
 
 export const BACKUP_VERSION = 1;
 
@@ -12,14 +13,16 @@ export interface DataBackup {
     signupBonuses: SignupBonus[];
     perks: UserPerk[];
     quarterlyRewards?: QuarterlyReward[];
+    spendingQuotas?: SpendingQuota[];
   };
 }
 
-type BackupRecordType = 'cards' | 'signupBonuses' | 'perks' | 'quarterlyRewards';
+type BackupRecordType = 'cards' | 'signupBonuses' | 'perks' | 'quarterlyRewards' | 'spendingQuotas';
 
-const recordTypes: BackupRecordType[] = ['cards', 'signupBonuses', 'perks', 'quarterlyRewards'];
+const recordTypes: BackupRecordType[] = ['cards', 'signupBonuses', 'perks', 'quarterlyRewards', 'spendingQuotas'];
 const cardStatuses = ['active', 'closed', 'product-changed'] as const;
 const rewardStatuses = ['active', 'queued', 'expired'] as const;
+const capPeriods: readonly CapPeriod[] = ['quarterly', 'monthly', 'annual'];
 const perkCategories = [
   'travel-credit', 'hotel-credit', 'dining-credit', 'entertainment-credit',
   'shopping-credit', 'rideshare-credit', 'delivery-credit', 'wellness-credit',
@@ -32,18 +35,19 @@ const renewalPeriods = [
 ] as const;
 
 export async function createBackup(): Promise<DataBackup> {
-  const [cards, signupBonuses, perks, quarterlyRewards] = await Promise.all([
+  const [cards, signupBonuses, perks, quarterlyRewards, spendingQuotas] = await Promise.all([
     db.cards.toArray(),
     db.signupBonuses.toArray(),
     db.perks.toArray(),
     db.quarterlyRewards.toArray(),
+    db.spendingQuotas.toArray(),
   ]);
 
   return {
     format: 'credit-card-rewards-backup',
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
-    data: { cards, signupBonuses, perks, quarterlyRewards },
+    data: { cards, signupBonuses, perks, quarterlyRewards, spendingQuotas },
   };
 }
 
@@ -190,15 +194,21 @@ function validateBackup(value: unknown): DataBackup {
   if (value.data.quarterlyRewards !== undefined && !Array.isArray(value.data.quarterlyRewards)) {
     throw new Error('The backup is missing quarterlyRewards.');
   }
+  if (value.data.spendingQuotas !== undefined && !Array.isArray(value.data.spendingQuotas)) {
+    throw new Error('The backup is missing spendingQuotas.');
+  }
 
   const cards = value.data.cards as unknown[];
   const bonuses = value.data.signupBonuses as unknown[];
   const perks = value.data.perks as unknown[];
   const quarterlyRewards = (value.data.quarterlyRewards as unknown[]) ?? [];
+  const spendingQuotas = (value.data.spendingQuotas as unknown[]) ?? [];
   const cardIds = new Set<number>();
   const bonusIds = new Set<number>();
   const perkIds = new Set<number>();
   const rewardIds = new Set<number>();
+  const quotaIds = new Set<number>();
+  const quotaKeys = new Set<string>();
 
   cards.forEach((item, index) => {
     if (!isObject(item)) throw new Error(`Card ${index + 1} is invalid.`);
@@ -291,6 +301,11 @@ function getExpectedQuarterDates(quarter: number, year: number) {
       throw new Error(`${label} has an invalid multiplier.`);
     }
     validateOptionalString(item, 'limit', label);
+    validateOptionalNumber(item, 'capAmount', label);
+    if (item.capAmount !== undefined && (item.capAmount as number) <= 0) {
+      throw new Error(`${label} has an invalid capAmount.`);
+    }
+    validateOptionalString(item, 'capGroup', label);
     requireNumber(item, 'quarter', label);
     const quarter = item.quarter as number;
     if (!Number.isInteger(quarter) || quarter < 1 || quarter > 4) {
@@ -318,6 +333,34 @@ function getExpectedQuarterDates(quarter: number, year: number) {
     if (!cardIds.has(item.cardId as number)) throw new Error(`Quarterly reward ${index + 1} refers to a missing card.`);
   });
 
+  spendingQuotas.forEach((item, index) => {
+    if (!isObject(item)) throw new Error(`Spending quota ${index + 1} is invalid.`);
+    const label = `Spending quota ${index + 1}`;
+    validateOptionalId(item, label, quotaIds);
+    requireNumber(item, 'cardId', label);
+    requireString(item, 'capGroup', label);
+    requireEnum(item, 'capPeriod', capPeriods, label);
+    requireString(item, 'periodKey', label);
+    if (!isValidPeriodKey(item.capPeriod as CapPeriod, item.periodKey as string)) {
+      throw new Error(`${label} has an invalid periodKey.`);
+    }
+    requireNumber(item, 'capAmount', label);
+    if ((item.capAmount as number) <= 0) {
+      throw new Error(`${label} has an invalid capAmount.`);
+    }
+    requireNumber(item, 'spentAmount', label);
+    if ((item.spentAmount as number) < 0) {
+      throw new Error(`${label} has an invalid spentAmount.`);
+    }
+    requireString(item, 'updatedAt', label);
+    if (!cardIds.has(item.cardId as number)) throw new Error(`Spending quota ${index + 1} refers to a missing card.`);
+    const compositeKey = `${item.cardId}::${item.capGroup}::${item.periodKey}`;
+    if (quotaKeys.has(compositeKey)) {
+      throw new Error(`${label} duplicates an existing card quota period.`);
+    }
+    quotaKeys.add(compositeKey);
+  });
+
   return {
     ...value,
     data: {
@@ -325,6 +368,7 @@ function getExpectedQuarterDates(quarter: number, year: number) {
       signupBonuses: bonuses,
       perks,
       quarterlyRewards,
+      spendingQuotas,
     },
   } as DataBackup;
 }
@@ -336,7 +380,7 @@ function backupFromCsv(text: string): DataBackup {
     throw new Error('The CSV backup has an invalid header.');
   }
 
-  const data: DataBackup['data'] = { cards: [], signupBonuses: [], perks: [], quarterlyRewards: [] };
+  const data: DataBackup['data'] = { cards: [], signupBonuses: [], perks: [], quarterlyRewards: [], spendingQuotas: [] };
   let exportedAt = '';
   let version: number | undefined;
 
@@ -374,11 +418,12 @@ export function parseBackup(text: string, fileName = ''): DataBackup {
 
 export async function restoreBackup(backup: DataBackup): Promise<void> {
   const validated = validateBackup(backup);
-  await db.transaction('rw', db.cards, db.signupBonuses, db.perks, db.quarterlyRewards, async () => {
+  await db.transaction('rw', [db.cards, db.signupBonuses, db.perks, db.quarterlyRewards, db.spendingQuotas], async () => {
     await Promise.all([
       db.signupBonuses.clear(),
       db.perks.clear(),
       db.quarterlyRewards.clear(),
+      db.spendingQuotas.clear(),
       db.cards.clear(),
     ]);
     if (validated.data.cards.length) await db.cards.bulkAdd(validated.data.cards);
@@ -386,6 +431,9 @@ export async function restoreBackup(backup: DataBackup): Promise<void> {
     if (validated.data.perks.length) await db.perks.bulkAdd(validated.data.perks);
     if (validated.data.quarterlyRewards && validated.data.quarterlyRewards.length) {
       await db.quarterlyRewards.bulkAdd(validated.data.quarterlyRewards);
+    }
+    if (validated.data.spendingQuotas && validated.data.spendingQuotas.length) {
+      await db.spendingQuotas.bulkAdd(validated.data.spendingQuotas);
     }
   });
 }

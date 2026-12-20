@@ -728,6 +728,178 @@ h1 { font-size: 1.75rem; } h2 { font-size: 1.375rem; } h3 { font-size: 1.125rem;
   overflow-wrap: anywhere;
 }
 
+/* Inline Rewards Quota Strip & Fallback Note */
+.best-card-quota-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.14);
+}
+.best-card-bypass-note {
+  font-size: 0.72rem;
+  color: var(--accent-gold);
+  line-height: 1.3;
+}
+.best-card-quota-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.best-card-quota-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 130px;
+}
+.best-card-quota-label {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+.best-card-quota-meter {
+  width: 100%;
+  max-width: 160px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.best-card-quota-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-gold);
+  transition: width var(--transition-fast);
+}
+.best-card-quota-actions,
+.best-card-quota-inline-edit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.best-card-quota-input {
+  width: 76px;
+  padding: 3px 6px;
+  font-size: 0.72rem;
+  min-height: 26px;
+}
+.best-card-quota-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  padding: 2px 7px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.best-card-quota-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.best-card-quota-btn-primary {
+  background: var(--accent-gold);
+  color: #111827;
+  border-color: transparent;
+}
+.best-card-quota-btn-warn {
+  border-color: rgba(245, 158, 11, 0.35);
+  color: var(--accent-gold);
+}
+
+/* Card Detail Spending Quotas Section */
+.quota-pool-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.quota-pool-item {
+  padding: var(--space-sm);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.quota-pool-item.quota-pool-full {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.06);
+}
+.quota-pool-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+.quota-pool-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.quota-pool-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.quota-pool-progress-text {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.quota-pool-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 4px;
+}
+.progress-bar-fill.quota-full {
+  background: var(--accent-red);
+}
+.quota-pool-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.quota-spend-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.quota-currency-prefix {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.quota-spend-input {
+  width: 96px;
+  padding: 5px 8px;
+  font-size: 0.82rem;
+}
+
+/* My Cards Tile Quota Indicator */
+.card-quota-pill {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.35);
+  color: inherit;
+  backdrop-filter: blur(4px);
+}
+.card-quota-pill-full {
+  background: rgba(220, 38, 38, 0.85);
+  color: #ffffff;
+}
+
 /* Semantic Quarterly Rewards Section Styles */
 .quarterly-sub-header {
   display: flex;

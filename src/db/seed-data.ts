@@ -85,7 +85,7 @@ export const cardTemplates: CardTemplate[] = [
     color: '#1a3c6e',
     signupBonus: { points: 20000, spend: 500, timeMonths: 3, unit: 'cash back ($200)' },
     earningRates: [
-      { category: 'Rotating Quarterly Categories (Activated)', multiplier: 5, limit: 'Up to $1,500/quarter', quarterlySchedule: freedomFlexQuarterlySchedule },
+      { category: 'Rotating Quarterly Categories (Activated)', multiplier: 5, limit: 'Up to $1,500/quarter', quarterlySchedule: freedomFlexQuarterlySchedule, capAmount: 1500, capPeriod: 'quarterly', capGroup: 'rotating-quarterly', capLabel: 'Quarterly Rotating Categories' },
       { category: 'Chase Travel', multiplier: 5 },
       { category: 'Lyft', multiplier: 2, limit: 'Through 9/30/2027' },
       { category: 'Dining', multiplier: 3 },
@@ -112,7 +112,7 @@ export const cardTemplates: CardTemplate[] = [
     color: '#1a3c6e',
     signupBonus: { points: 20000, spend: 500, timeMonths: 3, unit: 'cash back ($200)' },
     earningRates: [
-      { category: 'Rotating Quarterly Categories (Activated)', multiplier: 5, limit: 'Up to $1,500/quarter', quarterlySchedule: freedomQuarterlySchedule },
+      { category: 'Rotating Quarterly Categories (Activated)', multiplier: 5, limit: 'Up to $1,500/quarter', quarterlySchedule: freedomQuarterlySchedule, capAmount: 1500, capPeriod: 'quarterly', capGroup: 'rotating-quarterly', capLabel: 'Quarterly Rotating Categories' },
       { category: 'Chase Travel', multiplier: 5 },
       { category: 'Lyft', multiplier: 2, limit: 'Through 9/30/2027' },
       { category: 'All Other', multiplier: 1 },
@@ -157,8 +157,8 @@ export const cardTemplates: CardTemplate[] = [
     isBusinessCard: true,
     signupBonus: { points: 75000, spend: 6000, timeMonths: 3, unit: 'cash back ($750)' },
     earningRates: [
-      { category: 'Office Supplies / Internet / Cable / Phone', multiplier: 5, limit: 'First $25K/yr' },
-      { category: 'Gas Stations & Restaurants', multiplier: 2, limit: 'First $25K/yr' },
+      { category: 'Office Supplies / Internet / Cable / Phone', multiplier: 5, limit: 'First $25K/yr', capAmount: 25000, capPeriod: 'annual', capGroup: 'office-internet-cable-phone', capLabel: 'Office / Internet / Cable / Phone' },
+      { category: 'Gas Stations & Restaurants', multiplier: 2, limit: 'First $25K/yr', capAmount: 25000, capPeriod: 'annual', capGroup: 'gas-restaurants', capLabel: 'Gas & Restaurants' },
       { category: 'Lyft', multiplier: 5, limit: 'Through 9/30/2027' },
       { category: 'All Other', multiplier: 1 },
     ],
@@ -178,7 +178,7 @@ export const cardTemplates: CardTemplate[] = [
     isBusinessCard: true,
     signupBonus: { points: 100000, spend: 8000, timeMonths: 3, unit: 'points' },
     earningRates: [
-      { category: 'Travel / Shipping / Ads / Internet / Cable / Phone', multiplier: 3, limit: 'First $150K/yr' },
+      { category: 'Travel / Shipping / Ads / Internet / Cable / Phone', multiplier: 3, limit: 'First $150K/yr', capAmount: 150000, capPeriod: 'annual', capGroup: 'travel-shipping-ads-telecom', capLabel: 'Travel / Shipping / Ads / Telecom' },
       { category: 'Lyft', multiplier: 5, limit: 'Through 9/30/2027' },
       { category: 'All Other', multiplier: 1 },
     ],
@@ -360,7 +360,7 @@ export const cardTemplates: CardTemplate[] = [
     },
     earningRates: [
       { category: 'Marriott Bonvoy Hotels', multiplier: 6 },
-      { category: 'Gas Stations / Grocery Stores / Dining', multiplier: 3, limit: 'First $6,000/yr combined' },
+      { category: 'Gas Stations / Grocery Stores / Dining', multiplier: 3, limit: 'First $6,000/yr combined', capAmount: 6000, capPeriod: 'annual', capGroup: 'gas-grocery-dining', capLabel: 'Gas / Grocery / Dining' },
       { category: 'All Other', multiplier: 2 },
     ],
     perks: [
@@ -383,8 +383,8 @@ export const cardTemplates: CardTemplate[] = [
     color: '#c8a951',
     signupBonus: { points: 100000, spend: 8000, timeMonths: 6, unit: 'points' },
     earningRates: [
-      { category: 'Restaurants Worldwide', multiplier: 4, limit: '$50K/yr' },
-      { category: 'U.S. Supermarkets', multiplier: 4, limit: '$25K/yr' },
+      { category: 'Restaurants Worldwide', multiplier: 4, limit: '$50K/yr', capAmount: 50000, capPeriod: 'annual', capGroup: 'restaurants', capLabel: 'Restaurants Worldwide' },
+      { category: 'U.S. Supermarkets', multiplier: 4, limit: '$25K/yr', capAmount: 25000, capPeriod: 'annual', capGroup: 'us-supermarkets', capLabel: 'U.S. Supermarkets' },
       { category: 'Flights (direct/Amex Travel)', multiplier: 3 },
       { category: 'Prepaid Hotels (Amex Travel)', multiplier: 5 },
       { category: 'Prepaid Airbnb Stays (Amex Travel)', multiplier: 2 },
@@ -406,7 +406,7 @@ export const cardTemplates: CardTemplate[] = [
     color: '#e5e4e2',
     signupBonus: { points: 175000, spend: 12000, timeMonths: 6, unit: 'points' },
     earningRates: [
-      { category: 'Flights (direct/Amex Travel)', multiplier: 5, limit: 'Up to $500K/calendar year' },
+      { category: 'Flights (direct/Amex Travel)', multiplier: 5, limit: 'Up to $500K/calendar year', capAmount: 500000, capPeriod: 'annual', capGroup: 'flights', capLabel: 'Flights' },
       { category: 'Prepaid Hotels (Amex Travel)', multiplier: 5 },
       { category: 'Prepaid Airbnb Stays (Amex Travel)', multiplier: 5 },
       { category: 'All Other', multiplier: 1 },
@@ -436,9 +436,9 @@ export const cardTemplates: CardTemplate[] = [
     color: '#003a70',
     signupBonus: { points: 200, spend: 2000, timeMonths: 6, unit: 'cash back' },
     earningRates: [
-      { category: 'U.S. Supermarkets', multiplier: 3, limit: '$6K/yr' },
-      { category: 'U.S. Online Retail', multiplier: 3, limit: '$6K/yr' },
-      { category: 'U.S. Gas Stations', multiplier: 3, limit: '$6K/yr' },
+      { category: 'U.S. Supermarkets', multiplier: 3, limit: '$6K/yr', capAmount: 6000, capPeriod: 'annual', capGroup: 'us-supermarkets', capLabel: 'U.S. Supermarkets' },
+      { category: 'U.S. Online Retail', multiplier: 3, limit: '$6K/yr', capAmount: 6000, capPeriod: 'annual', capGroup: 'us-online-retail', capLabel: 'U.S. Online Retail' },
+      { category: 'U.S. Gas Stations', multiplier: 3, limit: '$6K/yr', capAmount: 6000, capPeriod: 'annual', capGroup: 'us-gas-stations', capLabel: 'U.S. Gas Stations' },
       { category: 'All Other', multiplier: 1 },
     ],
     perks: [
@@ -455,7 +455,7 @@ export const cardTemplates: CardTemplate[] = [
     color: '#003a70',
     signupBonus: { points: 300, spend: 3000, timeMonths: 6, unit: 'cash back' },
     earningRates: [
-      { category: 'U.S. Supermarkets', multiplier: 6, limit: '$6K/yr' },
+      { category: 'U.S. Supermarkets', multiplier: 6, limit: '$6K/yr', capAmount: 6000, capPeriod: 'annual', capGroup: 'us-supermarkets', capLabel: 'U.S. Supermarkets' },
       { category: 'U.S. Streaming', multiplier: 6 },
       { category: 'U.S. Gas Stations', multiplier: 3 },
       { category: 'Transit', multiplier: 3 },
@@ -475,7 +475,7 @@ export const cardTemplates: CardTemplate[] = [
     requirements: ['Welcome offers vary; the advertised maximum is not guaranteed. Confirm your offer with American Express.'],
     signupBonus: { points: 500, spend: 5000, timeMonths: 3, unit: 'cash back (up to; personalized offer)' },
     earningRates: [
-      { category: 'All eligible purchases', multiplier: 2, limit: '$50K/yr' },
+      { category: 'All eligible purchases', multiplier: 2, limit: '$50K/yr', capAmount: 50000, capPeriod: 'annual', capGroup: 'all-eligible', capLabel: 'All Eligible Purchases' },
       { category: 'All Other', multiplier: 1 },
     ],
     perks: [
@@ -492,7 +492,7 @@ export const cardTemplates: CardTemplate[] = [
     requirements: ['Welcome offers vary; the advertised maximum is not guaranteed. Confirm your offer with American Express.'],
     signupBonus: { points: 50000, spend: 5000, timeMonths: 3, unit: 'points (up to; personalized offer)' },
     earningRates: [
-      { category: 'All eligible purchases', multiplier: 2, limit: '$50K/yr' },
+      { category: 'All eligible purchases', multiplier: 2, limit: '$50K/yr', capAmount: 50000, capPeriod: 'annual', capGroup: 'all-eligible', capLabel: 'All Eligible Purchases' },
       { category: 'All Other', multiplier: 1 },
     ],
     perks: [
@@ -794,7 +794,7 @@ export const cardTemplates: CardTemplate[] = [
     color: '#003b70',
     signupBonus: { points: 20000, spend: 1500, timeMonths: 6, unit: 'cash back ($200)' },
     earningRates: [
-      { category: 'Top Category (auto-detected)', multiplier: 5, limit: 'First $500/billing cycle' },
+      { category: 'Top Category (auto-detected)', multiplier: 5, limit: 'First $500/billing cycle', capAmount: 500, capPeriod: 'monthly', capGroup: 'top-category', capLabel: 'Top Category' },
       { category: 'Citi Travel Hotels/Cars/Attractions', multiplier: 5 },
       { category: 'All Other', multiplier: 1 },
     ],
@@ -875,7 +875,8 @@ export const cardTemplates: CardTemplate[] = [
     signupBonus: { points: 200, spend: 0, timeMonths: 0, unit: 'Bilt Cash' },
     earningRates: [
       { category: 'Bilt Housing Payments (Housing-only option)', multiplier: 1.25, limit: 'Up to 1.25X; based on everyday-spend ratio' },
-      { category: 'Selected Dining or Grocery', multiplier: 3, limit: 'Grocery up to $25K/calendar year; dining uncapped' },
+      { category: 'Selected Dining', multiplier: 3, limit: 'Dining uncapped (when selected)' },
+      { category: 'Selected Grocery', multiplier: 3, limit: 'Up to $25K/calendar year (when selected)', capAmount: 25000, capPeriod: 'annual', capGroup: 'grocery', capLabel: 'Selected Grocery' },
       { category: 'Other Travel', multiplier: 2 },
       { category: 'Bilt Travel Hotels', multiplier: 4 },
       { category: 'Bilt Travel Flights', multiplier: 3 },

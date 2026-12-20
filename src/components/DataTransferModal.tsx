@@ -108,6 +108,7 @@ export function DataTransferModal({ onClose, returnFocusRef }: DataTransferModal
               <div className="font-bold">Ready to import</div>
               <div className="text-sm text-muted">
                 {backup.data.cards.length} cards · {backup.data.signupBonuses.length} bonuses · {backup.data.perks.length} perks
+                {(backup.data.spendingQuotas?.length ?? 0) > 0 && ` · ${backup.data.spendingQuotas!.length} quotas`}
               </div>
               <p className="text-sm text-red mt-sm">This will replace all data currently stored on this device.</p>
               <button className="btn btn-danger mt-sm" disabled={isImporting} onClick={handleImport}>

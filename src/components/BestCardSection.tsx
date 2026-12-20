@@ -2,10 +2,20 @@ import { useCurrentDate } from '../hooks/useCurrentDate';
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
-import { getCardTemplate } from '../db/helpers';
-import { getBestCardPerCategory } from '../utils/rewards';
+import {
+  getCardTemplate,
+  markSpendingQuotaFull,
+  resetSpendingQuota,
+  upsertSpendingQuota,
+} from '../db/helpers';
+import {
+  getBestCardPerCategory,
+  type BestCardQuotaInfo,
+  type CardRewardInput,
+} from '../utils/rewards';
+import { formatCurrency } from '../utils/spending-quotas';
 import { useNavigate } from 'react-router-dom';
-import type { CardTemplate } from '../db/types';
+import { useToast } from './ToastContext';
 
 const ChevronDown = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="best-card-chevron">
@@ -22,38 +32,87 @@ const ChevronRight = () => (
 export function BestCardSection() {
   const now = useCurrentDate();
   const navigate = useNavigate();
+  const { showToast } = useToast();
   const userCards = useLiveQuery(() => db.cards.where('status').equals('active').toArray());
   const activeQuarterlyRewards = useLiveQuery(() => db.quarterlyRewards.where('status').equals('active').toArray());
+  const spendingQuotas = useLiveQuery(() => db.spendingQuotas.toArray());
   const [expandedCats, setExpandedCats] = useState<Record<string, boolean>>({});
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState('');
 
-  const templates = (userCards ?? []).map(uc => {
-    const t = getCardTemplate(uc.cardTemplateId);
-    if (!t) return null;
-    const cardRewards = (activeQuarterlyRewards ?? []).filter(r => r.cardId === uc.id);
-    if (cardRewards.length === 0) return t;
-    return {
-      ...t,
-      earningRates: [
-        ...t.earningRates,
-        ...cardRewards.map(r => ({
-          category: r.category,
-          multiplier: r.multiplier,
-          limit: r.limit,
-        }))
-      ]
-    };
-  }).filter((t): t is CardTemplate => Boolean(t));
+  const cardInputs: CardRewardInput[] = (userCards ?? [])
+    .map(uc => {
+      const template = getCardTemplate(uc.cardTemplateId);
+      if (!template) return null;
+      const cardRewards = (activeQuarterlyRewards ?? []).filter(r => r.cardId === uc.id);
+      const cardQuotas = (spendingQuotas ?? []).filter(q => q.cardId === uc.id);
+      return {
+        template,
+        userCardId: uc.id,
+        nickname: uc.nickname,
+        lastFourDigits: uc.lastFourDigits,
+        activeQuarterlyRewards: cardRewards,
+        spendingQuotas: cardQuotas,
+      } as CardRewardInput;
+    })
+    .filter((input): input is CardRewardInput => Boolean(input));
 
-  const bestCards = getBestCardPerCategory(templates, now).filter(result => result.multiplier > 0);
+  const bestCards = getBestCardPerCategory(cardInputs, now).filter(result => result.multiplier > 0);
 
   const quarterlyTerms = [...new Set(bestCards.map(result => result.limit).filter((limit): limit is string => Boolean(limit?.startsWith('If activated'))))];
 
-  const navigateToOwnedCard = (cardTemplateId: string) => {
+  const navigateToOwnedCard = (cardTemplateId: string, userCardId?: number) => {
+    if (userCardId !== undefined) {
+      navigate(`/card/${userCardId}`);
+      return;
+    }
     const card = userCards?.find(userCard => userCard.cardTemplateId === cardTemplateId);
     if (card?.id !== undefined) navigate(`/card/${card.id}`);
   };
 
-  if (templates.length === 0 || bestCards.length === 0) return null;
+  const handleMarkFull = async (quota: BestCardQuotaInfo) => {
+    await markSpendingQuotaFull({
+      cardId: quota.cardId,
+      capGroup: quota.capGroup,
+      capPeriod: quota.capPeriod,
+      capAmount: quota.capAmount,
+      now,
+    });
+    setEditingKey(null);
+    showToast(`${quota.capLabel} marked full`);
+  };
+
+  const handleResetQuota = async (quota: BestCardQuotaInfo) => {
+    await resetSpendingQuota({
+      cardId: quota.cardId,
+      capGroup: quota.capGroup,
+      capPeriod: quota.capPeriod,
+      capAmount: quota.capAmount,
+      now,
+    });
+    setEditingKey(null);
+    showToast(`${quota.capLabel} reset to $0`);
+  };
+
+  const handleSaveInlineSpend = async (quota: BestCardQuotaInfo) => {
+    const parsed = Number(editValue);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      showToast('Enter a valid non-negative dollar amount');
+      return;
+    }
+    await upsertSpendingQuota({
+      cardId: quota.cardId,
+      capGroup: quota.capGroup,
+      capPeriod: quota.capPeriod,
+      capAmount: quota.capAmount,
+      spentAmount: parsed,
+      now,
+    });
+    setEditingKey(null);
+    showToast(`${quota.capLabel} spend updated`);
+  };
+
+  if (cardInputs.length === 0 || bestCards.length === 0) return null;
 
   return (
     <div className="mt-md" id="dashboard-best-card">
@@ -65,9 +124,15 @@ export function BestCardSection() {
         {bestCards.map((result) => {
           const hasSub = result.subCategories && result.subCategories.length > 0;
           const isExpanded = !!expandedCats[result.category];
+          const quota = result.quota;
+          const rowEditKey = quota ? `${result.category}::${quota.cardId}::${quota.capGroup}` : '';
+          const isEditingThis = Boolean(quota && editingKey === rowEditKey);
+          const quotaPct = quota && quota.capAmount > 0
+            ? Math.min(100, (quota.spentAmount / quota.capAmount) * 100)
+            : 0;
 
           return (
-            <div key={result.category} className="glass-card best-card-item">
+            <div key={result.category} className="glass-card best-card-item" data-category-item={result.category}>
               <div
                 data-category={result.category}
                 className="best-card-row"
@@ -75,7 +140,7 @@ export function BestCardSection() {
                   if (hasSub) {
                     setExpandedCats(prev => ({ ...prev, [result.category]: !prev[result.category] }));
                   } else if (result.cardTemplateId) {
-                    navigateToOwnedCard(result.cardTemplateId);
+                    navigateToOwnedCard(result.cardTemplateId, result.userCardId);
                   }
                 }}
                 style={{ cursor: 'pointer' }}
@@ -90,13 +155,110 @@ export function BestCardSection() {
                   onClick={(e) => {
                     if (hasSub && result.cardTemplateId) {
                       e.stopPropagation();
-                      navigateToOwnedCard(result.cardTemplateId);
+                      navigateToOwnedCard(result.cardTemplateId, result.userCardId);
                     }
                   }}
                 >
                   <div className="text-lg font-black text-gold">{result.multiplier}x</div>
                 </div>
               </div>
+
+              {(result.cappedBypass || quota) && (
+                <div
+                  className="best-card-quota-strip"
+                  onClick={e => e.stopPropagation()}
+                >
+                  {result.cappedBypass && (
+                    <div className="best-card-bypass-note" data-testid="capped-bypass-note">
+                      Cap full on {result.cappedBypass.cardName} — showing next best
+                    </div>
+                  )}
+
+                  {quota && (
+                    <div className="best-card-quota-bar" data-testid="best-card-quota-bar">
+                      <div className="best-card-quota-info">
+                        <span className="best-card-quota-label">
+                          {quota.periodLabel}: {formatCurrency(quota.spentAmount)} / {formatCurrency(quota.capAmount)}
+                        </span>
+                        <div className="best-card-quota-meter" aria-hidden="true">
+                          <div className="best-card-quota-meter-fill" style={{ width: `${quotaPct}%` }} />
+                        </div>
+                      </div>
+
+                      {isEditingThis ? (
+                        <div className="best-card-quota-inline-edit">
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            className="form-input best-card-quota-input"
+                            aria-label={`Edit spend for ${result.category}`}
+                            data-testid="inline-quota-input"
+                            value={editValue}
+                            onChange={e => setEditValue(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSaveInlineSpend(quota);
+                              } else if (e.key === 'Escape') {
+                                setEditingKey(null);
+                              }
+                            }}
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            className="best-card-quota-btn best-card-quota-btn-primary"
+                            data-testid="inline-quota-save"
+                            onClick={() => void handleSaveInlineSpend(quota)}
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            className="best-card-quota-btn"
+                            onClick={() => setEditingKey(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="best-card-quota-actions">
+                          <button
+                            type="button"
+                            className="best-card-quota-btn"
+                            data-testid="inline-quota-edit"
+                            onClick={() => {
+                              setEditingKey(rowEditKey);
+                              setEditValue(String(quota.spentAmount));
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="best-card-quota-btn best-card-quota-btn-warn"
+                            data-testid="inline-quota-mark-full"
+                            onClick={() => void handleMarkFull(quota)}
+                          >
+                            Mark full
+                          </button>
+                          {quota.spentAmount > 0 && (
+                            <button
+                              type="button"
+                              className="best-card-quota-btn"
+                              data-testid="inline-quota-reset"
+                              onClick={() => void handleResetQuota(quota)}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {hasSub && isExpanded && (
                 <div className="best-card-sublist">
@@ -107,7 +269,9 @@ export function BestCardSection() {
                       className="best-card-row best-card-subrow"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (subResult.cardTemplateId) navigateToOwnedCard(subResult.cardTemplateId);
+                        if (subResult.cardTemplateId) {
+                          navigateToOwnedCard(subResult.cardTemplateId, subResult.userCardId);
+                        }
                       }}
                       style={{ cursor: subResult.cardTemplateId ? 'pointer' : 'default' }}
                     >
@@ -136,7 +300,7 @@ export function BestCardSection() {
 
       <div className="glass-card best-card-smart-note">
         <p>
-          <span className="text-gold font-bold">Smart Analysis:</span> We suggest your active card with the highest multiplier, including rotating and top-category bonuses.
+          <span className="text-gold font-bold">Smart Analysis:</span> We suggest your active card with the highest available multiplier, automatically skipping capped pools once full.
         </p>
       </div>
     </div>

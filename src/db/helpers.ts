@@ -2,10 +2,11 @@ import { db } from './database';
 import { cardFamilyLabels } from './card-families';
 import type { CardFamilyId } from './card-families';
 import { cardTemplates, churningRules } from './seed-data';
-import type { UserCard, SignupBonus, UserPerk, CardTemplate, PerkTemplate, RenewalPeriod } from './types';
+import type { UserCard, SignupBonus, UserPerk, CardTemplate, PerkTemplate, RenewalPeriod, CapPeriod, SpendingQuota } from './types';
 import { isPerkAvailable, isPerkOffered, isUserPerkAvailable, getRetiredPerkEntitlementEnd } from '../utils/perk-availability';
 import { evaluateChase524 } from '../utils/churning';
 import { getEffectiveDate, getLocalDateString, hasRotatingRewards, parseDate } from '../utils/quarterly-rewards';
+import { getPeriodKey, sanitizeSpentAmount } from '../utils/spending-quotas';
 
 // ── Helpers for computing renewal dates ──
 
@@ -93,6 +94,9 @@ if (typeof window !== 'undefined') {
     getFamilyTemplates: typeof getFamilyTemplates;
     getFamilyHistory: typeof getFamilyHistory;
     isFamilyEligible: typeof isFamilyEligible;
+    upsertSpendingQuota: typeof upsertSpendingQuota;
+    markSpendingQuotaFull: typeof markSpendingQuotaFull;
+    resetSpendingQuota: typeof resetSpendingQuota;
   };
   w.refreshExpiredPerks = refreshExpiredPerks;
   w.syncCardPerks = syncCardPerks;
@@ -103,6 +107,9 @@ if (typeof window !== 'undefined') {
   w.getFamilyTemplates = getFamilyTemplates;
   w.getFamilyHistory = getFamilyHistory;
   w.isFamilyEligible = isFamilyEligible;
+  w.upsertSpendingQuota = upsertSpendingQuota;
+  w.markSpendingQuotaFull = markSpendingQuotaFull;
+  w.resetSpendingQuota = resetSpendingQuota;
 }
 
 // ── Card operations ──
@@ -262,6 +269,7 @@ export async function addCard(
 }
 
 export async function removeCard(cardId: number): Promise<void> {
+  await db.spendingQuotas.where('cardId').equals(cardId).delete();
   await db.quarterlyRewards.where('cardId').equals(cardId).delete();
   await db.perks.where('cardId').equals(cardId).delete();
   await db.signupBonuses.where('cardId').equals(cardId).delete();
@@ -405,8 +413,9 @@ export async function productChangeCard(
   });
   if (!updated) throw new Error('Only active cards can be product changed.');
 
-  // 2. Remove old card's un-used perks so they do not linger in active perks tracker
+  // 2. Remove old card's un-used perks and spending quotas so they do not linger
   await db.perks.where('cardId').equals(cardId).and(p => !p.used).delete();
+  await db.spendingQuotas.where('cardId').equals(cardId).delete();
 
   // 3. Create new active card preserving account history
   const newCardId = await db.cards.add({
@@ -486,6 +495,70 @@ export async function updateBonusSpend(bonusId: number, newSpend: number): Promi
     completed,
     completedDate: completed && !bonus.completed ? new Date().toISOString().split('T')[0] : bonus.completedDate,
   });
+}
+
+// ── Spending Quota operations ──
+
+export async function upsertSpendingQuota(params: {
+  cardId: number;
+  capGroup: string;
+  capPeriod: CapPeriod;
+  capAmount: number;
+  spentAmount: number;
+  now?: Date;
+}): Promise<number> {
+  const effectiveNow = params.now ?? getEffectiveDate();
+  const periodKey = getPeriodKey(params.capPeriod, effectiveNow);
+  const spentAmount = sanitizeSpentAmount(params.spentAmount);
+  const capAmount = Number.isFinite(params.capAmount) && params.capAmount > 0 ? params.capAmount : 0;
+  const updatedAt = effectiveNow.toISOString();
+
+  return db.transaction('rw', db.spendingQuotas, async () => {
+    const existing = await db.spendingQuotas
+      .where('[cardId+capGroup+periodKey]')
+      .equals([params.cardId, params.capGroup, periodKey])
+      .first();
+
+    if (existing?.id !== undefined) {
+      await db.spendingQuotas.update(existing.id, {
+        capAmount,
+        spentAmount,
+        updatedAt,
+      });
+      return existing.id;
+    }
+
+    const id = await db.spendingQuotas.add({
+      cardId: params.cardId,
+      capGroup: params.capGroup,
+      capPeriod: params.capPeriod,
+      periodKey,
+      capAmount,
+      spentAmount,
+      updatedAt,
+    } as SpendingQuota);
+    return id as number;
+  });
+}
+
+export async function markSpendingQuotaFull(params: {
+  cardId: number;
+  capGroup: string;
+  capPeriod: CapPeriod;
+  capAmount: number;
+  now?: Date;
+}): Promise<number> {
+  return upsertSpendingQuota({ ...params, spentAmount: params.capAmount });
+}
+
+export async function resetSpendingQuota(params: {
+  cardId: number;
+  capGroup: string;
+  capPeriod: CapPeriod;
+  capAmount: number;
+  now?: Date;
+}): Promise<number> {
+  return upsertSpendingQuota({ ...params, spentAmount: 0 });
 }
 
 export async function updateSignupBonus(

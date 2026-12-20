@@ -10,6 +10,8 @@ import { useToast } from '../components/ToastContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { WalletOverviewCompanion } from '../components/WalletMasterPane';
 import { AnnualFeeOverview } from '../components/AnnualFeeOverview';
+import { useCurrentDate } from '../hooks/useCurrentDate';
+import { extractCardCapPools, formatCurrency, isQuotaFull, sanitizeSpentAmount } from '../utils/spending-quotas';
 
 export default function MyCards() {
   const navigate = useNavigate();
@@ -26,9 +28,11 @@ export default function MyCards() {
     return () => window.removeEventListener('compactModeChanged', handleCompactChange);
   }, []);
 
+  const now = useCurrentDate();
   const activeCards = cards?.filter((c: UserCard) => c.status === 'active') ?? [];
   const closedCards = cards?.filter((c: UserCard) => c.status !== 'active') ?? [];
   const activeRewards = useLiveQuery(() => db.quarterlyRewards.where('status').equals('active').toArray());
+  const spendingQuotas = useLiveQuery(() => db.spendingQuotas.toArray());
 
   const copyToClipboard = () => {
     if (activeCards.length === 0) {
@@ -97,6 +101,23 @@ export default function MyCards() {
           {activeCards.map((card: UserCard) => {
             const template = getCardTemplate(card.cardTemplateId);
             if (!template) return null;
+            const cardActiveRewards = (activeRewards ?? []).filter(r => r.cardId === card.id);
+            const cardPools = extractCardCapPools(template, cardActiveRewards, now);
+            const cardQuotas = (spendingQuotas ?? []).filter(q => q.cardId === card.id);
+            const poolStates = cardPools.map(pool => {
+              const record = cardQuotas.find(q => q.capGroup === pool.capGroup && q.periodKey === pool.periodKey);
+              const spent = sanitizeSpentAmount(record?.spentAmount ?? 0);
+              return { pool, spent, full: isQuotaFull(spent, pool.capAmount) };
+            });
+            const fullCount = poolStates.filter(s => s.full).length;
+            const trackedPool = poolStates.find(s => s.spent > 0);
+            let quotaBadgeText = '';
+            if (fullCount > 0) {
+              quotaBadgeText = cardPools.length > 1 ? `${fullCount}/${cardPools.length} caps full` : 'Cap full';
+            } else if (trackedPool) {
+              quotaBadgeText = `${formatCurrency(trackedPool.spent)} / ${formatCurrency(trackedPool.pool.capAmount)}`;
+            }
+
             return (
               <div
                 key={card.id}
@@ -111,6 +132,14 @@ export default function MyCards() {
                 <div>
                   <div className="card-fee">${template.annualFee}/yr</div>
                   {card.lastFourDigits && <div className="card-last-four">•••• {card.lastFourDigits}</div>}
+                  {quotaBadgeText && (
+                    <div
+                      className={`card-quota-pill ${fullCount > 0 ? 'card-quota-pill-full' : ''}`}
+                      data-testid="card-tile-quota-badge"
+                    >
+                      {quotaBadgeText}
+                    </div>
+                  )}
                 </div>
               </div>
             );

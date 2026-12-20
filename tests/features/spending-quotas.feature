@@ -69,3 +69,38 @@ Feature: Earning quota tracking and Rewards fallback
     And I replace the device data with the backup
     And I navigate to the "Dashboard"
     Then the "Groceries" recommendation should show inline quota progress "Q4 2026: $900 / $1,500"
+
+  Scenario: Open inline quota editor closes cleanly on quarter rollover without overwriting new period
+    Given the rewards date is "2026-12-31"
+    And I have added the "Chase Freedom" card
+    When I navigate to the "Dashboard"
+    And I open the inline quota editor on "Groceries" and type "1200" without saving
+    And the PWA resumes on "2027-01-01"
+    Then the inline quota editor on "Groceries" should be closed
+    And the "Groceries" recommendation should show inline quota progress "Q1 2027: $0 / $1,500"
+
+  Scenario: Bilt Obsidian bonus category selector scopes 3x rate to Dining or Grocery only
+    Given the rewards date is "2026-06-15"
+    And I have added the "Bilt Obsidian Card" card
+    When I view the card detail for "Bilt Obsidian Card"
+    And I select "Grocery" as the Bilt Obsidian 3x bonus category
+    Then I should see the earning quotas section with pool "grocery" showing "$0 / $25,000"
+    When I enter "25000" for the "grocery" quota and save
+    And I navigate to the "Dashboard"
+    Then I should see "Groceries" in the best card section with "Bilt Obsidian Card" and "1x" multiplier
+    And I should see "Dining" in the best card section with "Bilt Obsidian Card" and "1x" multiplier
+
+  Scenario: Writing a quota for a deleted card does not create an orphan row
+    Given the rewards date is "2026-11-15"
+    And I have added the "Chase Freedom" card
+    And I have added the "American Express Gold" card
+    When I delete the "Chase Freedom" card and attempt a stale quota write for it
+    Then the database should have 0 spending quotas
+    When I navigate to the "Cards"
+    And I open the settings menu
+    And I open data transfer
+    And I export a JSON backup
+    And I clear the saved data
+    And I choose the exported JSON backup
+    And I replace the device data with the backup
+    Then I should see "American Express Gold" on the cards page

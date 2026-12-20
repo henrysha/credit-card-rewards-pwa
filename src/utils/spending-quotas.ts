@@ -1,15 +1,25 @@
 import { resolveEarningRates } from '../db/quarterly-rewards';
-import type { CapPeriod, CardTemplate, EarningRate, QuarterlyReward } from '../db/types';
+import type {
+  BiltObsidianBonusCategory,
+  CapPeriod,
+  CapResetBasis,
+  CardTemplate,
+  EarningRate,
+  QuarterlyReward,
+} from '../db/types';
 
 export const DEFAULT_MANUAL_QUARTERLY_CAP_GROUP = 'rotating-quarterly';
 export const DEFAULT_MANUAL_QUARTERLY_CAP_LABEL = 'Quarterly Rotating Categories';
+export const DEFAULT_BILT_OBSIDIAN_CATEGORY: BiltObsidianBonusCategory = 'dining';
 
 const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface CardCapPool {
   capGroup: string;
   capLabel: string;
   capPeriod: CapPeriod;
+  capResetBasis: CapResetBasis;
   periodKey: string;
   periodLabel: string;
   capAmount: number;
@@ -17,13 +27,76 @@ export interface CardCapPool {
   maxMultiplier: number;
 }
 
+export interface PeriodKeyOptions {
+  capResetBasis?: CapResetBasis;
+  openedDate?: string;
+}
+
+function isValidIsoCalendarDate(value: string): boolean {
+  if (!ISO_DATE_PATTERN.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return (
+    Number.isFinite(date.getTime()) &&
+    date.getUTCFullYear() === y &&
+    date.getUTCMonth() === m - 1 &&
+    date.getUTCDate() === d
+  );
+}
+
+function formatLocalIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function anniversaryDateInYear(year: number, monthIndex: number, day: number): string {
+  // Clamp Feb 29 to Feb 28 in non-leap years, matching annual-fee-overview.ts.
+  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(day, lastDay);
+  return `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
 /**
- * Compute the rollover period key for a cap period from a local Date.
- * - quarterly: YYYY-Q# (e.g. 2026-Q4)
- * - monthly:   YYYY-MM (e.g. 2026-12)
- * - annual:    YYYY    (e.g. 2026)
+ * Compute the active anniversary-year start date (YYYY-MM-DD) for a card opened on `openedDate`.
  */
-export function getPeriodKey(capPeriod: CapPeriod, now: Date = new Date()): string {
+export function getAnniversaryPeriodStart(openedDate: string, now: Date = new Date()): string | undefined {
+  if (!isValidIsoCalendarDate(openedDate)) return undefined;
+  const [, monthStr, dayStr] = openedDate.split('-');
+  const monthIndex = Number(monthStr) - 1;
+  const day = Number(dayStr);
+  const today = formatLocalIsoDate(now);
+  const thisYear = now.getFullYear();
+  const thisYearAnniv = anniversaryDateInYear(thisYear, monthIndex, day);
+  return today >= thisYearAnniv ? thisYearAnniv : anniversaryDateInYear(thisYear - 1, monthIndex, day);
+}
+
+/**
+ * Compute the rollover period key for a cap period from a local Date and reset basis.
+ * - calendar quarterly: YYYY-Q# (e.g. 2026-Q4)
+ * - calendar monthly:   YYYY-MM (e.g. 2026-12)
+ * - calendar annual:    YYYY    (e.g. 2026)
+ * - anniversary annual: anniv-YYYY-MM-DD (e.g. anniv-2026-07-15)
+ * - manual monthly:     manual-cycle
+ * - manual annual:      manual-year
+ */
+export function getPeriodKey(
+  capPeriod: CapPeriod,
+  now: Date = new Date(),
+  options?: PeriodKeyOptions,
+): string {
+  const basis: CapResetBasis = options?.capResetBasis ?? 'calendar';
+
+  if (basis === 'manual') {
+    return capPeriod === 'monthly' ? 'manual-cycle' : 'manual-year';
+  }
+
+  if (basis === 'anniversary' && capPeriod === 'annual' && options?.openedDate) {
+    const start = getAnniversaryPeriodStart(options.openedDate, now);
+    if (start) return `anniv-${start}`;
+  }
+
   const year = now.getFullYear();
   if (capPeriod === 'quarterly') {
     const quarter = Math.floor(now.getMonth() / 3) + 1;
@@ -37,7 +110,27 @@ export function getPeriodKey(capPeriod: CapPeriod, now: Date = new Date()): stri
 }
 
 /** Format a human-readable period label from capPeriod + periodKey. */
-export function formatPeriodLabel(capPeriod: CapPeriod, periodKey: string): string {
+export function formatPeriodLabel(
+  capPeriod: CapPeriod,
+  periodKey: string,
+  capResetLabel?: string,
+): string {
+  if (periodKey === 'manual-cycle') {
+    return capResetLabel || 'Billing cycle (manual reset)';
+  }
+  if (periodKey === 'manual-year') {
+    return capResetLabel || 'Manual reset';
+  }
+  if (periodKey.startsWith('anniv-')) {
+    const startStr = periodKey.slice('anniv-'.length);
+    if (isValidIsoCalendarDate(startStr)) {
+      const [yStr, mStr, dStr] = startStr.split('-');
+      const mIdx = Number(mStr) - 1;
+      const startYear = Number(yStr);
+      const day = Number(dStr);
+      return `Anniv. ${MONTH_ABBR[mIdx]} ${day}, ${startYear}–${startYear + 1}`;
+    }
+  }
   if (capPeriod === 'quarterly') {
     const match = /^(\d{4})-Q([1-4])$/.exec(periodKey);
     if (match) return `Q${match[2]} ${match[1]}`;
@@ -51,11 +144,21 @@ export function formatPeriodLabel(capPeriod: CapPeriod, periodKey: string): stri
   return periodKey;
 }
 
-/** Validate that a periodKey string matches the expected format for its capPeriod. */
+/** Validate that a periodKey string matches an allowed format for its capPeriod. */
 export function isValidPeriodKey(capPeriod: CapPeriod, periodKey: string): boolean {
-  if (capPeriod === 'quarterly') return /^\d{4}-Q[1-4]$/.test(periodKey);
-  if (capPeriod === 'monthly') return /^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey);
-  if (capPeriod === 'annual') return /^\d{4}$/.test(periodKey);
+  if (capPeriod === 'quarterly') {
+    return /^\d{4}-Q[1-4]$/.test(periodKey);
+  }
+  if (capPeriod === 'monthly') {
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey) || periodKey === 'manual-cycle';
+  }
+  if (capPeriod === 'annual') {
+    if (/^\d{4}$/.test(periodKey) || periodKey === 'manual-year') return true;
+    if (periodKey.startsWith('anniv-')) {
+      return isValidIsoCalendarDate(periodKey.slice('anniv-'.length));
+    }
+    return false;
+  }
   return false;
 }
 
@@ -86,6 +189,23 @@ export function parseCapAmountFromLimit(limit?: string): number | undefined {
   return Number.isFinite(amount) && amount > 0 ? amount : undefined;
 }
 
+/** True when a card template has mutually exclusive selectable bonus categories (e.g. Bilt Obsidian). */
+export function hasSelectableBonusCategory(template: CardTemplate): boolean {
+  return template.earningRates.some(r => Boolean(r.bonusChoiceGroup));
+}
+
+/**
+ * Filter earning rates for a specific card instance so mutually exclusive
+ * selectable bonus categories only include the instance's active choice.
+ */
+export function filterRatesForCardInstance(
+  rates: EarningRate[],
+  selectedBonusCategory?: BiltObsidianBonusCategory,
+): EarningRate[] {
+  const effectiveChoice: BiltObsidianBonusCategory = selectedBonusCategory ?? DEFAULT_BILT_OBSIDIAN_CATEGORY;
+  return rates.filter(r => !r.bonusChoiceGroup || r.bonusChoiceGroup === effectiveChoice);
+}
+
 /**
  * Convert active manual QuarterlyReward records into EarningRate objects with
  * structured quarterly cap metadata so they participate in quota tracking & fallback.
@@ -107,6 +227,7 @@ export function manualQuarterlyRewardsToRates(
         capPeriod: 'quarterly' as const,
         capGroup: r.capGroup || DEFAULT_MANUAL_QUARTERLY_CAP_GROUP,
         capLabel: DEFAULT_MANUAL_QUARTERLY_CAP_LABEL,
+        capResetBasis: 'calendar' as const,
       } : {}),
     };
   });
@@ -120,17 +241,25 @@ export function extractCardCapPools(
   template: CardTemplate,
   activeManualQuarterlyRewards: QuarterlyReward[] = [],
   now: Date = new Date(),
+  options?: { openedDate?: string; selectedBonusCategory?: BiltObsidianBonusCategory },
 ): CardCapPool[] {
-  const resolvedRates = [
-    ...resolveEarningRates(template.earningRates, now),
-    ...manualQuarterlyRewardsToRates(activeManualQuarterlyRewards),
-  ];
+  const resolvedRates = filterRatesForCardInstance(
+    [
+      ...resolveEarningRates(template.earningRates, now),
+      ...manualQuarterlyRewardsToRates(activeManualQuarterlyRewards),
+    ],
+    options?.selectedBonusCategory,
+  );
 
   const poolMap = new Map<string, CardCapPool>();
 
   for (const rate of resolvedRates) {
     if (!rate.capAmount || rate.capAmount <= 0 || !rate.capPeriod || !rate.capGroup) continue;
-    const periodKey = getPeriodKey(rate.capPeriod, now);
+    const capResetBasis: CapResetBasis = rate.capResetBasis ?? 'calendar';
+    const periodKey = getPeriodKey(rate.capPeriod, now, {
+      capResetBasis,
+      openedDate: options?.openedDate,
+    });
     const key = `${rate.capGroup}::${periodKey}`;
     const existing = poolMap.get(key);
     if (existing) {
@@ -145,8 +274,9 @@ export function extractCardCapPools(
         capGroup: rate.capGroup,
         capLabel: rate.capLabel || rate.category,
         capPeriod: rate.capPeriod,
+        capResetBasis,
         periodKey,
-        periodLabel: formatPeriodLabel(rate.capPeriod, periodKey),
+        periodLabel: formatPeriodLabel(rate.capPeriod, periodKey, rate.capResetLabel),
         capAmount: rate.capAmount,
         categories: [rate.category],
         maxMultiplier: rate.multiplier,

@@ -2,7 +2,18 @@ import { db } from './database';
 import { cardFamilyLabels } from './card-families';
 import type { CardFamilyId } from './card-families';
 import { cardTemplates, churningRules } from './seed-data';
-import type { UserCard, SignupBonus, UserPerk, CardTemplate, PerkTemplate, RenewalPeriod, CapPeriod, SpendingQuota } from './types';
+import type {
+  BiltObsidianBonusCategory,
+  CapPeriod,
+  CapResetBasis,
+  CardTemplate,
+  PerkTemplate,
+  RenewalPeriod,
+  SignupBonus,
+  SpendingQuota,
+  UserCard,
+  UserPerk,
+} from './types';
 import { isPerkAvailable, isPerkOffered, isUserPerkAvailable, getRetiredPerkEntitlementEnd } from '../utils/perk-availability';
 import { evaluateChase524 } from '../utils/churning';
 import { getEffectiveDate, getLocalDateString, hasRotatingRewards, parseDate } from '../utils/quarterly-rewards';
@@ -269,11 +280,17 @@ export async function addCard(
 }
 
 export async function removeCard(cardId: number): Promise<void> {
-  await db.spendingQuotas.where('cardId').equals(cardId).delete();
-  await db.quarterlyRewards.where('cardId').equals(cardId).delete();
-  await db.perks.where('cardId').equals(cardId).delete();
-  await db.signupBonuses.where('cardId').equals(cardId).delete();
-  await db.cards.delete(cardId);
+  await db.transaction(
+    'rw',
+    [db.cards, db.signupBonuses, db.perks, db.quarterlyRewards, db.spendingQuotas],
+    async () => {
+      await db.spendingQuotas.where('cardId').equals(cardId).delete();
+      await db.quarterlyRewards.where('cardId').equals(cardId).delete();
+      await db.perks.where('cardId').equals(cardId).delete();
+      await db.signupBonuses.where('cardId').equals(cardId).delete();
+      await db.cards.delete(cardId);
+    },
+  );
 }
 
 export async function saveCardClosureDate(cardId: number, closedDate: string, expectedStatus: 'active' | 'closed'): Promise<void> {
@@ -291,7 +308,13 @@ export async function saveCardClosureDate(cardId: number, closedDate: string, ex
 
 export async function updateCard(
   cardId: number,
-  updates: { nickname?: string; lastFourDigits?: string; annualFeeDate?: string; openedDate?: string }
+  updates: {
+    nickname?: string;
+    lastFourDigits?: string;
+    annualFeeDate?: string;
+    openedDate?: string;
+    selectedBonusCategory?: BiltObsidianBonusCategory;
+  }
 ): Promise<void> {
   if (updates.openedDate !== undefined) {
     if (!isCalendarDate(updates.openedDate) || updates.openedDate > getLocalDateString()) {
@@ -505,15 +528,24 @@ export async function upsertSpendingQuota(params: {
   capPeriod: CapPeriod;
   capAmount: number;
   spentAmount: number;
+  periodKey?: string;
+  capResetBasis?: CapResetBasis;
   now?: Date;
-}): Promise<number> {
+}): Promise<number | undefined> {
   const effectiveNow = params.now ?? getEffectiveDate();
-  const periodKey = getPeriodKey(params.capPeriod, effectiveNow);
   const spentAmount = sanitizeSpentAmount(params.spentAmount);
   const capAmount = Number.isFinite(params.capAmount) && params.capAmount > 0 ? params.capAmount : 0;
   const updatedAt = effectiveNow.toISOString();
 
-  return db.transaction('rw', db.spendingQuotas, async () => {
+  return db.transaction('rw', [db.cards, db.spendingQuotas], async () => {
+    const card = await db.cards.get(params.cardId);
+    if (!card || card.status !== 'active') return undefined;
+
+    const periodKey = params.periodKey ?? getPeriodKey(params.capPeriod, effectiveNow, {
+      capResetBasis: params.capResetBasis,
+      openedDate: card.openedDate,
+    });
+
     const existing = await db.spendingQuotas
       .where('[cardId+capGroup+periodKey]')
       .equals([params.cardId, params.capGroup, periodKey])
@@ -546,8 +578,10 @@ export async function markSpendingQuotaFull(params: {
   capGroup: string;
   capPeriod: CapPeriod;
   capAmount: number;
+  periodKey?: string;
+  capResetBasis?: CapResetBasis;
   now?: Date;
-}): Promise<number> {
+}): Promise<number | undefined> {
   return upsertSpendingQuota({ ...params, spentAmount: params.capAmount });
 }
 
@@ -556,8 +590,10 @@ export async function resetSpendingQuota(params: {
   capGroup: string;
   capPeriod: CapPeriod;
   capAmount: number;
+  periodKey?: string;
+  capResetBasis?: CapResetBasis;
   now?: Date;
-}): Promise<number> {
+}): Promise<number | undefined> {
   return upsertSpendingQuota({ ...params, spentAmount: 0 });
 }
 

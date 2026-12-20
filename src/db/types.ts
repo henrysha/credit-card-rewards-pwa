@@ -50,6 +50,12 @@ export interface QuarterlyRewards {
 /** Cap reset period for earning rate spending quotas */
 export type CapPeriod = 'quarterly' | 'monthly' | 'annual';
 
+/** How a capped earning pool resets between periods */
+export type CapResetBasis = 'calendar' | 'anniversary' | 'manual';
+
+/** Selectable 3x bonus category for Bilt Obsidian */
+export type BiltObsidianBonusCategory = 'dining' | 'grocery';
+
 export interface EarningRate {
   category: string;
   multiplier: number;
@@ -62,6 +68,10 @@ export interface EarningRate {
   capPeriod?: CapPeriod;
   capGroup?: string;
   capLabel?: string;
+  capResetBasis?: CapResetBasis;
+  capResetLabel?: string;
+  /** Optional selectable bonus category group (e.g. Bilt Obsidian Dining vs Grocery). */
+  bonusChoiceGroup?: BiltObsidianBonusCategory;
 }
 
 export interface PerkTemplate {
@@ -145,6 +155,8 @@ export interface UserCard {
   status: 'active' | 'closed' | 'product-changed';
   closedDate?: string;
   notes?: string;
+  /** User-selected 3x bonus category for cards like Bilt Obsidian ('dining' | 'grocery'). */
+  selectedBonusCategory?: BiltObsidianBonusCategory;
 }
 
 export interface SignupBonus {

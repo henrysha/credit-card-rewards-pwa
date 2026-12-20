@@ -37,8 +37,7 @@ export function BestCardSection() {
   const activeQuarterlyRewards = useLiveQuery(() => db.quarterlyRewards.where('status').equals('active').toArray());
   const spendingQuotas = useLiveQuery(() => db.spendingQuotas.toArray());
   const [expandedCats, setExpandedCats] = useState<Record<string, boolean>>({});
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [editValue, setEditValue] = useState('');
+  const [editingState, setEditingState] = useState<{ key: string; periodKey: string; value: string } | null>(null);
 
   const cardInputs: CardRewardInput[] = (userCards ?? [])
     .map(uc => {
@@ -51,6 +50,8 @@ export function BestCardSection() {
         userCardId: uc.id,
         nickname: uc.nickname,
         lastFourDigits: uc.lastFourDigits,
+        openedDate: uc.openedDate,
+        selectedBonusCategory: uc.selectedBonusCategory,
         activeQuarterlyRewards: cardRewards,
         spendingQuotas: cardQuotas,
       } as CardRewardInput;
@@ -75,10 +76,12 @@ export function BestCardSection() {
       cardId: quota.cardId,
       capGroup: quota.capGroup,
       capPeriod: quota.capPeriod,
+      capResetBasis: quota.capResetBasis,
+      periodKey: quota.periodKey,
       capAmount: quota.capAmount,
       now,
     });
-    setEditingKey(null);
+    setEditingState(null);
     showToast(`${quota.capLabel} marked full`);
   };
 
@@ -87,15 +90,21 @@ export function BestCardSection() {
       cardId: quota.cardId,
       capGroup: quota.capGroup,
       capPeriod: quota.capPeriod,
+      capResetBasis: quota.capResetBasis,
+      periodKey: quota.periodKey,
       capAmount: quota.capAmount,
       now,
     });
-    setEditingKey(null);
+    setEditingState(null);
     showToast(`${quota.capLabel} reset to $0`);
   };
 
   const handleSaveInlineSpend = async (quota: BestCardQuotaInfo) => {
-    const parsed = Number(editValue);
+    if (!editingState || editingState.periodKey !== quota.periodKey) {
+      setEditingState(null);
+      return;
+    }
+    const parsed = Number(editingState.value);
     if (!Number.isFinite(parsed) || parsed < 0) {
       showToast('Enter a valid non-negative dollar amount');
       return;
@@ -104,11 +113,13 @@ export function BestCardSection() {
       cardId: quota.cardId,
       capGroup: quota.capGroup,
       capPeriod: quota.capPeriod,
+      capResetBasis: quota.capResetBasis,
+      periodKey: quota.periodKey,
       capAmount: quota.capAmount,
       spentAmount: parsed,
       now,
     });
-    setEditingKey(null);
+    setEditingState(null);
     showToast(`${quota.capLabel} spend updated`);
   };
 
@@ -125,8 +136,14 @@ export function BestCardSection() {
           const hasSub = result.subCategories && result.subCategories.length > 0;
           const isExpanded = !!expandedCats[result.category];
           const quota = result.quota;
-          const rowEditKey = quota ? `${result.category}::${quota.cardId}::${quota.capGroup}` : '';
-          const isEditingThis = Boolean(quota && editingKey === rowEditKey);
+          const rowEditKey = quota
+            ? `${result.category}::${quota.cardId}::${quota.capGroup}::${quota.periodKey}`
+            : '';
+          const isEditingThis = Boolean(
+            quota &&
+            editingState?.key === rowEditKey &&
+            editingState.periodKey === quota.periodKey,
+          );
           const quotaPct = quota && quota.capAmount > 0
             ? Math.min(100, (quota.spentAmount / quota.capAmount) * 100)
             : 0;
@@ -194,14 +211,14 @@ export function BestCardSection() {
                             className="form-input best-card-quota-input"
                             aria-label={`Edit spend for ${result.category}`}
                             data-testid="inline-quota-input"
-                            value={editValue}
-                            onChange={e => setEditValue(e.target.value)}
+                            value={editingState?.value ?? ''}
+                            onChange={e => setEditingState(prev => (prev ? { ...prev, value: e.target.value } : null))}
                             onKeyDown={e => {
                               if (e.key === 'Enter') {
                                 e.preventDefault();
                                 void handleSaveInlineSpend(quota);
                               } else if (e.key === 'Escape') {
-                                setEditingKey(null);
+                                setEditingState(null);
                               }
                             }}
                             autoFocus
@@ -217,7 +234,7 @@ export function BestCardSection() {
                           <button
                             type="button"
                             className="best-card-quota-btn"
-                            onClick={() => setEditingKey(null)}
+                            onClick={() => setEditingState(null)}
                           >
                             Cancel
                           </button>
@@ -229,8 +246,11 @@ export function BestCardSection() {
                             className="best-card-quota-btn"
                             data-testid="inline-quota-edit"
                             onClick={() => {
-                              setEditingKey(rowEditKey);
-                              setEditValue(String(quota.spentAmount));
+                              setEditingState({
+                                key: rowEditKey,
+                                periodKey: quota.periodKey,
+                                value: String(quota.spentAmount),
+                              });
                             }}
                           >
                             Edit

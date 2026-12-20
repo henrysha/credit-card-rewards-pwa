@@ -102,7 +102,10 @@ export default function MyCards() {
             const template = getCardTemplate(card.cardTemplateId);
             if (!template) return null;
             const cardActiveRewards = (activeRewards ?? []).filter(r => r.cardId === card.id);
-            const cardPools = extractCardCapPools(template, cardActiveRewards, now);
+            const cardPools = extractCardCapPools(template, cardActiveRewards, now, {
+              openedDate: card.openedDate,
+              selectedBonusCategory: card.selectedBonusCategory,
+            });
             const cardQuotas = (spendingQuotas ?? []).filter(q => q.cardId === card.id);
             const poolStates = cardPools.map(pool => {
               const record = cardQuotas.find(q => q.capGroup === pool.capGroup && q.periodKey === pool.periodKey);

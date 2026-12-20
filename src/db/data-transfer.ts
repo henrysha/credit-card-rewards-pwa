@@ -21,6 +21,7 @@ type BackupRecordType = 'cards' | 'signupBonuses' | 'perks' | 'quarterlyRewards'
 
 const recordTypes: BackupRecordType[] = ['cards', 'signupBonuses', 'perks', 'quarterlyRewards', 'spendingQuotas'];
 const cardStatuses = ['active', 'closed', 'product-changed'] as const;
+const bonusCategories = ['dining', 'grocery'] as const;
 const rewardStatuses = ['active', 'queued', 'expired'] as const;
 const capPeriods: readonly CapPeriod[] = ['quarterly', 'monthly', 'annual'];
 const perkCategories = [
@@ -222,6 +223,9 @@ function validateBackup(value: unknown): DataBackup {
     validateOptionalString(item, 'lastFourDigits', `Card ${index + 1}`);
     validateOptionalString(item, 'closedDate', `Card ${index + 1}`);
     validateOptionalString(item, 'notes', `Card ${index + 1}`);
+    if (item.selectedBonusCategory !== undefined) {
+      requireEnum(item, 'selectedBonusCategory', bonusCategories, `Card ${index + 1}`);
+    }
     const id = item.id as number;
     if (!Number.isInteger(id) || id <= 0 || cardIds.has(id)) throw new Error(`Card ${index + 1} has a duplicate or invalid id.`);
     cardIds.add(id);

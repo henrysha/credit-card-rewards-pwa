@@ -157,8 +157,8 @@ export const cardTemplates: CardTemplate[] = [
     isBusinessCard: true,
     signupBonus: { points: 75000, spend: 6000, timeMonths: 3, unit: 'cash back ($750)' },
     earningRates: [
-      { category: 'Office Supplies / Internet / Cable / Phone', multiplier: 5, limit: 'First $25K/yr', capAmount: 25000, capPeriod: 'annual', capGroup: 'office-internet-cable-phone', capLabel: 'Office / Internet / Cable / Phone' },
-      { category: 'Gas Stations & Restaurants', multiplier: 2, limit: 'First $25K/yr', capAmount: 25000, capPeriod: 'annual', capGroup: 'gas-restaurants', capLabel: 'Gas & Restaurants' },
+      { category: 'Office Supplies / Internet / Cable / Phone', multiplier: 5, limit: 'First $25K/yr', capAmount: 25000, capPeriod: 'annual', capGroup: 'office-internet-cable-phone', capLabel: 'Office / Internet / Cable / Phone', capResetBasis: 'anniversary' },
+      { category: 'Gas Stations & Restaurants', multiplier: 2, limit: 'First $25K/yr', capAmount: 25000, capPeriod: 'annual', capGroup: 'gas-restaurants', capLabel: 'Gas & Restaurants', capResetBasis: 'anniversary' },
       { category: 'Lyft', multiplier: 5, limit: 'Through 9/30/2027' },
       { category: 'All Other', multiplier: 1 },
     ],
@@ -178,7 +178,7 @@ export const cardTemplates: CardTemplate[] = [
     isBusinessCard: true,
     signupBonus: { points: 100000, spend: 8000, timeMonths: 3, unit: 'points' },
     earningRates: [
-      { category: 'Travel / Shipping / Ads / Internet / Cable / Phone', multiplier: 3, limit: 'First $150K/yr', capAmount: 150000, capPeriod: 'annual', capGroup: 'travel-shipping-ads-telecom', capLabel: 'Travel / Shipping / Ads / Telecom' },
+      { category: 'Travel / Shipping / Ads / Internet / Cable / Phone', multiplier: 3, limit: 'First $150K/yr', capAmount: 150000, capPeriod: 'annual', capGroup: 'travel-shipping-ads-telecom', capLabel: 'Travel / Shipping / Ads / Telecom', capResetBasis: 'anniversary' },
       { category: 'Lyft', multiplier: 5, limit: 'Through 9/30/2027' },
       { category: 'All Other', multiplier: 1 },
     ],
@@ -360,7 +360,7 @@ export const cardTemplates: CardTemplate[] = [
     },
     earningRates: [
       { category: 'Marriott Bonvoy Hotels', multiplier: 6 },
-      { category: 'Gas Stations / Grocery Stores / Dining', multiplier: 3, limit: 'First $6,000/yr combined', capAmount: 6000, capPeriod: 'annual', capGroup: 'gas-grocery-dining', capLabel: 'Gas / Grocery / Dining' },
+      { category: 'Gas Stations / Grocery Stores / Dining', multiplier: 3, limit: 'First $6,000/yr combined', capAmount: 6000, capPeriod: 'annual', capGroup: 'gas-grocery-dining', capLabel: 'Gas / Grocery / Dining', capResetBasis: 'manual', capResetLabel: 'Dec statement close (manual reset)' },
       { category: 'All Other', multiplier: 2 },
     ],
     perks: [
@@ -794,7 +794,7 @@ export const cardTemplates: CardTemplate[] = [
     color: '#003b70',
     signupBonus: { points: 20000, spend: 1500, timeMonths: 6, unit: 'cash back ($200)' },
     earningRates: [
-      { category: 'Top Category (auto-detected)', multiplier: 5, limit: 'First $500/billing cycle', capAmount: 500, capPeriod: 'monthly', capGroup: 'top-category', capLabel: 'Top Category' },
+      { category: 'Top Category (auto-detected)', multiplier: 5, limit: 'First $500/billing cycle', capAmount: 500, capPeriod: 'monthly', capGroup: 'top-category', capLabel: 'Top Category', capResetBasis: 'manual', capResetLabel: 'Billing cycle (manual reset)' },
       { category: 'Citi Travel Hotels/Cars/Attractions', multiplier: 5 },
       { category: 'All Other', multiplier: 1 },
     ],
@@ -875,8 +875,8 @@ export const cardTemplates: CardTemplate[] = [
     signupBonus: { points: 200, spend: 0, timeMonths: 0, unit: 'Bilt Cash' },
     earningRates: [
       { category: 'Bilt Housing Payments (Housing-only option)', multiplier: 1.25, limit: 'Up to 1.25X; based on everyday-spend ratio' },
-      { category: 'Selected Dining', multiplier: 3, limit: 'Dining uncapped (when selected)' },
-      { category: 'Selected Grocery', multiplier: 3, limit: 'Up to $25K/calendar year (when selected)', capAmount: 25000, capPeriod: 'annual', capGroup: 'grocery', capLabel: 'Selected Grocery' },
+      { category: 'Selected Dining', multiplier: 3, limit: 'Dining uncapped (when selected)', bonusChoiceGroup: 'dining' },
+      { category: 'Selected Grocery', multiplier: 3, limit: 'Up to $25K/calendar year (when selected)', capAmount: 25000, capPeriod: 'annual', capGroup: 'grocery', capLabel: 'Selected Grocery', bonusChoiceGroup: 'grocery' },
       { category: 'Other Travel', multiplier: 2 },
       { category: 'Bilt Travel Hotels', multiplier: 4 },
       { category: 'Bilt Travel Flights', multiplier: 3 },

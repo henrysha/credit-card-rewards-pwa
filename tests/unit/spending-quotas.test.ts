@@ -7,6 +7,7 @@ import {
   extractCardCapPools,
   formatPeriodLabel,
   getPeriodKey,
+  isValidPeriodKey,
   parseCapAmountFromLimit,
 } from '../../src/utils/spending-quotas';
 import { BACKUP_VERSION, backupToCsv, parseBackup, type DataBackup } from '../../src/db/data-transfer';
@@ -38,7 +39,7 @@ function makeQuota(
 }
 
 describe('Structured cap metadata & period helpers', () => {
-  test('computes period keys and formatted labels accurately', () => {
+  test('computes period keys and formatted labels accurately across calendar, anniversary, and manual bases', () => {
     const dec2026 = new Date(2026, 11, 31, 12, 0, 0);
     const jan2027 = new Date(2027, 0, 1, 12, 0, 0);
 
@@ -53,6 +54,31 @@ describe('Structured cap metadata & period helpers', () => {
     assert.equal(getPeriodKey('annual', dec2026), '2026');
     assert.equal(getPeriodKey('annual', jan2027), '2027');
     assert.equal(formatPeriodLabel('annual', '2026'), '2026');
+
+    // Manual reset keys remain stable across boundaries
+    assert.equal(getPeriodKey('monthly', dec2026, { capResetBasis: 'manual' }), 'manual-cycle');
+    assert.equal(getPeriodKey('monthly', jan2027, { capResetBasis: 'manual' }), 'manual-cycle');
+    assert.equal(getPeriodKey('annual', dec2026, { capResetBasis: 'manual' }), 'manual-year');
+    assert.equal(getPeriodKey('annual', jan2027, { capResetBasis: 'manual' }), 'manual-year');
+
+    // Anniversary reset keys clamp leap-day Feb 29 cleanly
+    assert.equal(
+      getPeriodKey('annual', new Date(2026, 1, 27, 12, 0, 0), { capResetBasis: 'anniversary', openedDate: '2024-02-29' }),
+      'anniv-2025-02-28',
+    );
+    assert.equal(
+      getPeriodKey('annual', new Date(2026, 1, 28, 12, 0, 0), { capResetBasis: 'anniversary', openedDate: '2024-02-29' }),
+      'anniv-2026-02-28',
+    );
+    assert.equal(
+      getPeriodKey('annual', new Date(2028, 1, 29, 12, 0, 0), { capResetBasis: 'anniversary', openedDate: '2024-02-29' }),
+      'anniv-2028-02-29',
+    );
+
+    assert.equal(isValidPeriodKey('monthly', 'manual-cycle'), true);
+    assert.equal(isValidPeriodKey('annual', 'manual-year'), true);
+    assert.equal(isValidPeriodKey('annual', 'anniv-2026-07-15'), true);
+    assert.equal(isValidPeriodKey('annual', 'anniv-2026-02-30'), false);
   });
 
   test('parses dollar cap amounts from human-readable limit strings', () => {
@@ -135,43 +161,113 @@ describe('Shared vs. independent cap pools & Rewards fallback', () => {
     assert.equal(results.find(r => r.category === 'Gas')?.multiplier, 3);
   });
 
-  test('Bilt Obsidian caps Grocery at $25,000/yr while keeping Dining uncapped at 3x', () => {
+  test('Bilt Obsidian scopes 3x rate exclusively to the selected bonus category (dining vs grocery)', () => {
     const now = new Date(2026, 5, 15, 12, 0, 0);
     const obsidian = getTemplate('bilt-obsidian');
-    const pools = extractCardCapPools(obsidian, [], now);
-    assert.equal(pools.length, 1);
-    assert.equal(pools[0].capGroup, 'grocery');
-    assert.equal(pools[0].capAmount, 25000);
 
-    const results = getBestCardPerCategory([
+    // Selection 1: Dining (uncapped) -> Dining is 3x, Grocery is 1x, no Grocery cap pool
+    const diningPools = extractCardCapPools(obsidian, [], now, { selectedBonusCategory: 'dining' });
+    assert.equal(diningPools.length, 0);
+
+    const diningResults = getBestCardPerCategory([
+      { template: obsidian, userCardId: 20, selectedBonusCategory: 'dining', spendingQuotas: [] },
+    ], now);
+    assert.equal(diningResults.find(r => r.category === 'Dining')?.multiplier, 3);
+    assert.equal(diningResults.find(r => r.category === 'Groceries')?.multiplier, 1);
+
+    // Selection 2: Grocery ($25K/yr cap) -> Grocery is 3x, Dining is 1x (never 3x!)
+    const groceryPools = extractCardCapPools(obsidian, [], now, { selectedBonusCategory: 'grocery' });
+    assert.equal(groceryPools.length, 1);
+    assert.equal(groceryPools[0].capGroup, 'grocery');
+    assert.equal(groceryPools[0].capAmount, 25000);
+
+    const groceryBeforeFull = getBestCardPerCategory([
+      { template: obsidian, userCardId: 21, selectedBonusCategory: 'grocery', spendingQuotas: [] },
+    ], now);
+    assert.equal(groceryBeforeFull.find(r => r.category === 'Groceries')?.multiplier, 3);
+    assert.equal(groceryBeforeFull.find(r => r.category === 'Dining')?.multiplier, 1);
+
+    // Maxing Grocery drops Grocery to 1x and MUST NOT promote Dining to 3x
+    const groceryAfterFull = getBestCardPerCategory([
       {
         template: obsidian,
-        userCardId: 20,
-        spendingQuotas: [makeQuota(20, 'grocery', 'annual', '2026', 25000, 25000)],
+        userCardId: 21,
+        selectedBonusCategory: 'grocery',
+        spendingQuotas: [makeQuota(21, 'grocery', 'annual', '2026', 25000, 25000)],
       },
     ], now);
-
-    assert.equal(results.find(r => r.category === 'Groceries')?.multiplier, 1);
-    assert.equal(results.find(r => r.category === 'Groceries')?.cappedBypass?.multiplier, 3);
-    assert.equal(results.find(r => r.category === 'Dining')?.multiplier, 3);
-    assert.equal(results.find(r => r.category === 'Dining')?.cappedBypass, undefined);
+    assert.equal(groceryAfterFull.find(r => r.category === 'Groceries')?.multiplier, 1);
+    assert.equal(groceryAfterFull.find(r => r.category === 'Groceries')?.cappedBypass?.multiplier, 3);
+    assert.equal(groceryAfterFull.find(r => r.category === 'Dining')?.multiplier, 1);
+    assert.equal(groceryAfterFull.find(r => r.category === 'Dining')?.cappedBypass, undefined);
   });
 
-  test('Marriott Bonvoy Boundless shares a single $6,000/yr pool across Gas, Grocery, and Dining', () => {
-    const now = new Date(2026, 5, 15, 12, 0, 0);
+  test('Marriott Bonvoy Boundless shares a single $6,000 manual-reset pool across Gas, Grocery, and Dining', () => {
+    const dec31 = new Date(2026, 11, 31, 12, 0, 0);
+    const jan1 = new Date(2027, 0, 1, 12, 0, 0);
     const boundless = getTemplate('chase-marriott-boundless');
-    const results = getBestCardPerCategory([
-      {
-        template: boundless,
-        userCardId: 30,
-        spendingQuotas: [makeQuota(30, 'gas-grocery-dining', 'annual', '2026', 6000, 6000)],
-      },
-    ], now);
+    const pools = extractCardCapPools(boundless, [], dec31);
+    assert.equal(pools[0].periodKey, 'manual-year');
+    assert.match(pools[0].periodLabel, /manual reset/i);
 
-    for (const cat of ['Gas', 'Groceries', 'Dining']) {
-      assert.equal(results.find(r => r.category === cat)?.multiplier, 2);
-      assert.equal(results.find(r => r.category === cat)?.cappedBypass?.multiplier, 3);
+    const quota = [makeQuota(30, 'gas-grocery-dining', 'annual', 'manual-year', 6000, 6000)];
+    // Stays full across Jan 1 until manually reset
+    for (const date of [dec31, jan1]) {
+      const results = getBestCardPerCategory([{ template: boundless, userCardId: 30, spendingQuotas: quota }], date);
+      for (const cat of ['Gas', 'Groceries', 'Dining']) {
+        assert.equal(results.find(r => r.category === cat)?.multiplier, 2);
+        assert.equal(results.find(r => r.category === cat)?.cappedBypass?.multiplier, 3);
+      }
     }
+  });
+
+  test('Chase Ink Cash opened in July stays full across Jan 1 and resets on its July anniversary', () => {
+    const inkCash = getTemplate('chase-ink-cash');
+    const openedDate = '2025-07-15';
+    const dec31 = new Date(2026, 11, 31, 12, 0, 0);
+    const jan1 = new Date(2027, 0, 1, 12, 0, 0);
+    const jul14 = new Date(2027, 6, 14, 12, 0, 0);
+    const jul15 = new Date(2027, 6, 15, 12, 0, 0);
+
+    const quota = [makeQuota(35, 'gas-restaurants', 'annual', 'anniv-2026-07-15', 25000, 25000)];
+
+    // Still full on Dec 31, Jan 1, and July 14 (day before anniversary)
+    for (const date of [dec31, jan1, jul14]) {
+      const res = getBestCardPerCategory(
+        [{ template: inkCash, userCardId: 35, openedDate, spendingQuotas: quota }],
+        date,
+      );
+      assert.equal(res.find(r => r.category === 'Gas')?.multiplier, 1);
+    }
+
+    // Resets on July 15 anniversary
+    const afterAnniv = getBestCardPerCategory(
+      [{ template: inkCash, userCardId: 35, openedDate, spendingQuotas: quota }],
+      jul15,
+    );
+    assert.equal(afterAnniv.find(r => r.category === 'Gas')?.multiplier, 2);
+    assert.equal(afterAnniv.find(r => r.category === 'Gas')?.quota?.periodKey, 'anniv-2027-07-15');
+  });
+
+  test('Citi Custom Cash stays full across calendar month boundaries until manually reset', () => {
+    const dec31 = new Date(2026, 11, 31, 12, 0, 0);
+    const jan1 = new Date(2027, 0, 1, 12, 0, 0);
+    const customCash = getTemplate('citi-custom-cash');
+    const pools = extractCardCapPools(customCash, [], dec31);
+    assert.equal(pools[0].periodKey, 'manual-cycle');
+    assert.match(pools[0].periodLabel, /Billing cycle \(manual reset\)/);
+
+    const mQuota = [makeQuota(2, 'top-category', 'monthly', 'manual-cycle', 500, 500)];
+    assert.equal(
+      getBestCardPerCategory([{ template: customCash, userCardId: 2, spendingQuotas: mQuota }], dec31)
+        .find(r => r.category === 'Dining')?.multiplier,
+      1,
+    );
+    assert.equal(
+      getBestCardPerCategory([{ template: customCash, userCardId: 2, spendingQuotas: mQuota }], jan1)
+        .find(r => r.category === 'Dining')?.multiplier,
+      1,
+    );
   });
 
   test('Amex Blue Business Cash & Plus fall back from 2x All eligible purchases to 1x All Other when $50K cap is full', () => {
@@ -246,7 +342,62 @@ describe('Shared vs. independent cap pools & Rewards fallback', () => {
     assert.ok(step3.cappedBypass);
   });
 
-  test('Period rollovers automatically reset quarterly, monthly, and annual caps without deleting prior rows', () => {
+  test('Prefers remaining same-template or same-family Freedom instance over unrelated equal-multiplier card', () => {
+    const q4 = new Date(2026, 10, 15, 12, 0, 0);
+    const freedom = getTemplate('chase-freedom');
+    const flex = getTemplate('chase-freedom-flex');
+    const customCash = getTemplate('citi-custom-cash');
+
+    // Interleaved order: [Freedom #1 (full), Citi Custom Cash (5x), Freedom #2 (5x)]
+    const interleaved: CardRewardInput[] = [
+      {
+        template: freedom,
+        userCardId: 201,
+        nickname: 'Freedom #1',
+        spendingQuotas: [makeQuota(201, 'rotating-quarterly', 'quarterly', '2026-Q4', 1500, 1500)],
+      },
+      {
+        template: customCash,
+        userCardId: 202,
+        spendingQuotas: [],
+      },
+      {
+        template: freedom,
+        userCardId: 203,
+        nickname: 'Freedom #2',
+        spendingQuotas: [],
+      },
+    ];
+    const winner = getBestCardPerCategory(interleaved, q4).find(r => r.category === 'Groceries')!;
+    assert.equal(winner.userCardId, 203);
+    assert.equal(winner.multiplier, 5);
+    assert.match(winner.cardName, /Freedom #2/);
+
+    // Same-family fallback: [Freedom #1 (full), Citi Custom Cash (5x), Freedom Flex (5x)]
+    const sameFamily: CardRewardInput[] = [
+      {
+        template: freedom,
+        userCardId: 301,
+        spendingQuotas: [makeQuota(301, 'rotating-quarterly', 'quarterly', '2026-Q4', 1500, 1500)],
+      },
+      {
+        template: customCash,
+        userCardId: 302,
+        spendingQuotas: [],
+      },
+      {
+        template: flex,
+        userCardId: 303,
+        spendingQuotas: [],
+      },
+    ];
+    const familyWinner = getBestCardPerCategory(sameFamily, q4).find(r => r.category === 'Groceries')!;
+    assert.equal(familyWinner.userCardId, 303);
+    assert.equal(familyWinner.cardTemplateId, 'chase-freedom-flex');
+    assert.equal(familyWinner.multiplier, 5);
+  });
+
+  test('Calendar quarterly and annual caps reset automatically on period rollovers without deleting prior rows', () => {
     const dec31 = new Date(2026, 11, 31, 12, 0, 0);
     const jan1 = new Date(2027, 0, 1, 12, 0, 0);
 
@@ -261,20 +412,6 @@ describe('Shared vs. independent cap pools & Rewards fallback', () => {
     assert.equal(
       getBestCardPerCategory([{ template: freedom, userCardId: 1, spendingQuotas: qQuota }], jan1)
         .find(r => r.category === 'Groceries')?.multiplier,
-      5,
-    );
-
-    // Monthly (Citi Custom Cash)
-    const customCash = getTemplate('citi-custom-cash');
-    const mQuota = [makeQuota(2, 'top-category', 'monthly', '2026-12', 500, 500)];
-    assert.equal(
-      getBestCardPerCategory([{ template: customCash, userCardId: 2, spendingQuotas: mQuota }], dec31)
-        .find(r => r.category === 'Dining')?.multiplier,
-      1,
-    );
-    assert.equal(
-      getBestCardPerCategory([{ template: customCash, userCardId: 2, spendingQuotas: mQuota }], jan1)
-        .find(r => r.category === 'Dining')?.multiplier,
       5,
     );
 
@@ -303,7 +440,7 @@ describe('Backup compatibility and spendingQuotas validation', () => {
     status: 'active' as const,
   };
 
-  test('accepts legacy BACKUP_VERSION = 1 JSON without spendingQuotas', () => {
+  test('accepts legacy BACKUP_VERSION = 1 JSON without spendingQuotas or selectedBonusCategory', () => {
     const legacy = {
       format: 'credit-card-rewards-backup',
       version: BACKUP_VERSION,
@@ -319,13 +456,23 @@ describe('Backup compatibility and spendingQuotas validation', () => {
     assert.deepEqual(parsed.data.spendingQuotas, []);
   });
 
-  test('round-trips spendingQuotas through JSON and CSV backups', () => {
+  test('round-trips spendingQuotas (calendar, anniversary, manual) and selectedBonusCategory through JSON and CSV backups', () => {
     const backup: DataBackup = {
       format: 'credit-card-rewards-backup',
       version: BACKUP_VERSION,
       exportedAt: '2026-12-20T12:00:00.000Z',
       data: {
-        cards: [sampleCard],
+        cards: [
+          sampleCard,
+          {
+            id: 2,
+            cardTemplateId: 'bilt-obsidian',
+            openedDate: '2025-07-15',
+            annualFeeDate: '2027-07-15',
+            status: 'active',
+            selectedBonusCategory: 'grocery',
+          },
+        ],
         signupBonuses: [],
         perks: [],
         quarterlyRewards: [],
@@ -340,34 +487,59 @@ describe('Backup compatibility and spendingQuotas validation', () => {
             spentAmount: 900,
             updatedAt: '2026-12-20T12:00:00.000Z',
           },
+          {
+            id: 8,
+            cardId: 2,
+            capGroup: 'gas-restaurants',
+            capPeriod: 'annual',
+            periodKey: 'anniv-2026-07-15',
+            capAmount: 25000,
+            spentAmount: 4000,
+            updatedAt: '2026-12-20T12:00:00.000Z',
+          },
+          {
+            id: 9,
+            cardId: 1,
+            capGroup: 'top-category',
+            capPeriod: 'monthly',
+            periodKey: 'manual-cycle',
+            capAmount: 500,
+            spentAmount: 250,
+            updatedAt: '2026-12-20T12:00:00.000Z',
+          },
         ],
       },
     };
 
     const jsonParsed = parseBackup(JSON.stringify(backup), 'backup.json');
-    assert.equal(jsonParsed.data.spendingQuotas?.length, 1);
-    assert.equal(jsonParsed.data.spendingQuotas?.[0].spentAmount, 900);
+    assert.equal(jsonParsed.data.spendingQuotas?.length, 3);
+    assert.equal(jsonParsed.data.cards[1].selectedBonusCategory, 'grocery');
 
     const csv = backupToCsv(backup);
     const csvParsed = parseBackup(csv, 'backup.csv');
-    assert.equal(csvParsed.data.spendingQuotas?.length, 1);
-    assert.equal(csvParsed.data.spendingQuotas?.[0].capGroup, 'rotating-quarterly');
-    assert.equal(csvParsed.data.spendingQuotas?.[0].spentAmount, 900);
+    assert.equal(csvParsed.data.spendingQuotas?.length, 3);
+    assert.equal(csvParsed.data.spendingQuotas?.[1].periodKey, 'anniv-2026-07-15');
+    assert.equal(csvParsed.data.spendingQuotas?.[2].periodKey, 'manual-cycle');
+    assert.equal(csvParsed.data.cards[1].selectedBonusCategory, 'grocery');
   });
 
-  test('rejects invalid spendingQuotas records', () => {
-    const makeBackup = (quotas: unknown[]) => JSON.stringify({
+  test('rejects invalid spendingQuotas and invalid selectedBonusCategory', () => {
+    const makeBackup = (quotas: unknown[], cardOverrides: Record<string, unknown> = {}) => JSON.stringify({
       format: 'credit-card-rewards-backup',
       version: BACKUP_VERSION,
       exportedAt: '2026-12-20T12:00:00.000Z',
       data: {
-        cards: [sampleCard],
+        cards: [{ ...sampleCard, ...cardOverrides }],
         signupBonuses: [],
         perks: [],
         spendingQuotas: quotas,
       },
     });
 
+    assert.throws(
+      () => parseBackup(makeBackup([], { selectedBonusCategory: 'travel' })),
+      /invalid selectedBonusCategory/,
+    );
     assert.throws(
       () => parseBackup(makeBackup([{ cardId: 999, capGroup: 'rotating-quarterly', capPeriod: 'quarterly', periodKey: '2026-Q4', capAmount: 1500, spentAmount: 100, updatedAt: '2026-12-20T00:00:00Z' }])),
       /missing card/,

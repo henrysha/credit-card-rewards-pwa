@@ -110,3 +110,73 @@ Then(
     await expect(tile.getByTestId('card-tile-quota-badge')).toHaveText(badgeText, { timeout: 5000 });
   },
 );
+
+When(
+  'I open the inline quota editor on {string} and type {string} without saving',
+  async function (category: string, draftValue: string) {
+    const item = this.page.locator(`.best-card-item[data-category-item="${category}"]`);
+    await item.getByTestId('inline-quota-edit').click();
+    const input = item.getByTestId('inline-quota-input');
+    await expect(input).toBeVisible({ timeout: 5000 });
+    await input.fill(draftValue);
+  },
+);
+
+Then('the inline quota editor on {string} should be closed', async function (category: string) {
+  const item = this.page.locator(`.best-card-item[data-category-item="${category}"]`);
+  await expect(item.getByTestId('inline-quota-input')).toHaveCount(0);
+});
+
+When('I select {string} as the Bilt Obsidian 3x bonus category', async function (choice: string) {
+  const testId = choice.toLowerCase() === 'grocery' ? 'select-bonus-grocery' : 'select-bonus-dining';
+  await this.page.getByTestId(testId).click();
+});
+
+When('I delete the {string} card and attempt a stale quota write for it', async function (cardName: string) {
+  const deletedCardId = await this.page.evaluate(async (name: string) => {
+    const w = window as unknown as {
+      db: typeof db;
+      upsertSpendingQuota: (params: {
+        cardId: number;
+        capGroup: string;
+        capPeriod: 'quarterly' | 'monthly' | 'annual';
+        capAmount: number;
+        spentAmount: number;
+      }) => Promise<number | undefined>;
+    };
+    const cards = await w.db.cards.toArray();
+    const target = cards.find(c =>
+      name.toLowerCase().includes('freedom') ? c.cardTemplateId === 'chase-freedom' : c.cardTemplateId === name,
+    );
+    if (!target?.id) throw new Error(`Could not find card ${name}`);
+    const id = target.id;
+    await w.db.transaction(
+      'rw',
+      [w.db.cards, w.db.signupBonuses, w.db.perks, w.db.quarterlyRewards, w.db.spendingQuotas],
+      async () => {
+        await w.db.spendingQuotas.where('cardId').equals(id).delete();
+        await w.db.quarterlyRewards.where('cardId').equals(id).delete();
+        await w.db.perks.where('cardId').equals(id).delete();
+        await w.db.signupBonuses.where('cardId').equals(id).delete();
+        await w.db.cards.delete(id);
+      },
+    );
+    await w.upsertSpendingQuota({
+      cardId: id,
+      capGroup: 'rotating-quarterly',
+      capPeriod: 'quarterly',
+      capAmount: 1500,
+      spentAmount: 750,
+    });
+    return id;
+  }, cardName);
+  expect(deletedCardId).toBeGreaterThan(0);
+});
+
+Then('the database should have {int} spending quotas', async function (expectedCount: number) {
+  const count = await this.page.evaluate(async () => {
+    const database = (window as unknown as { db: typeof db }).db;
+    return database.spendingQuotas.count();
+  });
+  expect(count).toBe(expectedCount);
+});

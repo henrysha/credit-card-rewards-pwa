@@ -1,6 +1,15 @@
 import { resolveEarningRates } from '../db/quarterly-rewards';
-import type { CapPeriod, CardTemplate, EarningRate, QuarterlyReward, SpendingQuota } from '../db/types';
+import type {
+  BiltObsidianBonusCategory,
+  CapPeriod,
+  CapResetBasis,
+  CardTemplate,
+  EarningRate,
+  QuarterlyReward,
+  SpendingQuota,
+} from '../db/types';
 import {
+  filterRatesForCardInstance,
   formatCardInstanceLabel,
   formatPeriodLabel,
   getPeriodKey,
@@ -14,6 +23,7 @@ export interface BestCardQuotaInfo {
   capGroup: string;
   capLabel: string;
   capPeriod: CapPeriod;
+  capResetBasis: CapResetBasis;
   periodKey: string;
   periodLabel: string;
   capAmount: number;
@@ -48,6 +58,8 @@ export interface CardRewardInput {
   userCardId?: number;
   nickname?: string;
   lastFourDigits?: string;
+  openedDate?: string;
+  selectedBonusCategory?: BiltObsidianBonusCategory;
   activeQuarterlyRewards?: QuarterlyReward[];
   spendingQuotas?: SpendingQuota[];
 }
@@ -196,8 +208,19 @@ interface ResolvedInstance {
   userCardId?: number;
   nickname?: string;
   lastFourDigits?: string;
+  openedDate?: string;
   rates: EarningRate[];
   quotaLookup: Map<string, number>;
+}
+
+interface CandidateEntry {
+  result: BestCardResult;
+  familyId?: string;
+}
+
+interface BypassEntry extends CappedBypassInfo {
+  cardTemplateId: string;
+  familyId?: string;
 }
 
 function isCardTemplate(input: CardTemplate | CardRewardInput): input is CardTemplate {
@@ -215,8 +238,9 @@ function isCatchAllCategory(category: string): boolean {
 }
 
 class CategoryTracker {
-  bestCard: BestCardResult | null = null;
-  bestBypass: CappedBypassInfo | null = null;
+  private maxMultiplier: number = -1;
+  private topCandidates: CandidateEntry[] = [];
+  private bypasses: BypassEntry[] = [];
   hasSpecificBonus: boolean = false;
 
   update(
@@ -228,8 +252,10 @@ class CategoryTracker {
     if (isSpecific) {
       this.hasSpecificBonus = true;
     }
-    if (!this.bestCard || rate.multiplier > this.bestCard.multiplier) {
-      this.bestCard = {
+    if (rate.multiplier < this.maxMultiplier) return;
+
+    const candidate: CandidateEntry = {
+      result: {
         category: '', // filled in later
         cardName: instance.displayName,
         issuer: instance.template.issuer,
@@ -240,36 +266,83 @@ class CategoryTracker {
         ...(instance.nickname ? { nickname: instance.nickname } : {}),
         ...(instance.lastFourDigits ? { lastFourDigits: instance.lastFourDigits } : {}),
         ...(quotaInfo ? { quota: quotaInfo } : {}),
-      };
+      },
+      familyId: instance.template.familyId,
+    };
+
+    if (rate.multiplier > this.maxMultiplier) {
+      this.maxMultiplier = rate.multiplier;
+      this.topCandidates = [candidate];
+    } else {
+      this.topCandidates.push(candidate);
     }
   }
 
   recordBypass(rate: EarningRate, instance: ResolvedInstance) {
     if (!rate.capAmount || rate.capAmount <= 0) return;
-    if (!this.bestBypass || rate.multiplier > this.bestBypass.multiplier) {
-      this.bestBypass = {
-        cardName: instance.displayName,
-        ...(instance.userCardId !== undefined ? { userCardId: instance.userCardId } : {}),
-        multiplier: rate.multiplier,
-        capLabel: rate.capLabel || rate.category,
-        capAmount: rate.capAmount,
-      };
-    }
+    this.bypasses.push({
+      cardName: instance.displayName,
+      ...(instance.userCardId !== undefined ? { userCardId: instance.userCardId } : {}),
+      cardTemplateId: instance.template.id,
+      familyId: instance.template.familyId,
+      multiplier: rate.multiplier,
+      capLabel: rate.capLabel || rate.category,
+      capAmount: rate.capAmount,
+    });
   }
 
-  finalizeBypass(result: BestCardResult): CappedBypassInfo | undefined {
-    if (!this.bestBypass) return undefined;
-    if (this.bestBypass.multiplier > result.multiplier) {
-      return this.bestBypass;
+  resolveBest(): { bestCard: BestCardResult | null; cappedBypass?: CappedBypassInfo } {
+    if (this.topCandidates.length === 0) {
+      return { bestCard: null };
     }
-    if (
-      this.bestBypass.multiplier === result.multiplier &&
-      this.bestBypass.userCardId !== undefined &&
-      this.bestBypass.userCardId !== result.userCardId
-    ) {
-      return this.bestBypass;
+
+    let chosen = this.topCandidates[0];
+    const relevantBypasses = this.bypasses.filter(b => b.multiplier >= this.maxMultiplier);
+
+    // When a capped card is full and multiple uncapped cards tie for the top multiplier,
+    // prefer another uncapped instance of the same template, then same card family,
+    // before falling back to an unrelated equal-multiplier card.
+    if (this.topCandidates.length > 1 && relevantBypasses.length > 0) {
+      const bypassedTemplates = new Set(relevantBypasses.map(b => b.cardTemplateId));
+      const bypassedFamilies = new Set(
+        relevantBypasses.map(b => b.familyId).filter((f): f is string => Boolean(f)),
+      );
+      const sameTemplate = this.topCandidates.find(c => bypassedTemplates.has(c.result.cardTemplateId));
+      if (sameTemplate) {
+        chosen = sameTemplate;
+      } else {
+        const sameFamily = this.topCandidates.find(c => Boolean(c.familyId && bypassedFamilies.has(c.familyId)));
+        if (sameFamily) chosen = sameFamily;
+      }
     }
-    return undefined;
+
+    const bestCard: BestCardResult = { ...chosen.result };
+
+    // Pick the highest-multiplier bypass that actually beat or tied a different instance
+    let bestBypass: BypassEntry | undefined;
+    for (const b of this.bypasses) {
+      const beatsWinner = b.multiplier > bestCard.multiplier;
+      const tiesDifferentInstance =
+        b.multiplier === bestCard.multiplier &&
+        b.userCardId !== undefined &&
+        b.userCardId !== bestCard.userCardId;
+      if (!beatsWinner && !tiesDifferentInstance) continue;
+      if (!bestBypass || b.multiplier > bestBypass.multiplier) {
+        bestBypass = b;
+      }
+    }
+
+    const cappedBypass: CappedBypassInfo | undefined = bestBypass
+      ? {
+          cardName: bestBypass.cardName,
+          ...(bestBypass.userCardId !== undefined ? { userCardId: bestBypass.userCardId } : {}),
+          multiplier: bestBypass.multiplier,
+          capLabel: bestBypass.capLabel,
+          capAmount: bestBypass.capAmount,
+        }
+      : undefined;
+
+    return { bestCard, cappedBypass };
   }
 }
 
@@ -309,10 +382,13 @@ export function getBestCardPerCategory(
       quotaLookup.set(`${q.capGroup}::${q.periodKey}`, sanitizeSpentAmount(q.spentAmount));
     }
 
-    const rates = [
-      ...resolveEarningRates(item.template.earningRates, now),
-      ...manualQuarterlyRewardsToRates(item.activeQuarterlyRewards ?? []),
-    ];
+    const rates = filterRatesForCardInstance(
+      [
+        ...resolveEarningRates(item.template.earningRates, now),
+        ...manualQuarterlyRewardsToRates(item.activeQuarterlyRewards ?? []),
+      ],
+      item.selectedBonusCategory,
+    );
 
     return {
       template: item.template,
@@ -320,6 +396,7 @@ export function getBestCardPerCategory(
       userCardId: item.userCardId,
       nickname: item.nickname,
       lastFourDigits: item.lastFourDigits,
+      openedDate: item.openedDate,
       rates,
       quotaLookup,
     };
@@ -354,7 +431,11 @@ export function getBestCardPerCategory(
     if (!rate.capAmount || rate.capAmount <= 0 || !rate.capPeriod || !rate.capGroup) {
       return { isFull: false };
     }
-    const periodKey = getPeriodKey(rate.capPeriod, now);
+    const capResetBasis: CapResetBasis = rate.capResetBasis ?? 'calendar';
+    const periodKey = getPeriodKey(rate.capPeriod, now, {
+      capResetBasis,
+      openedDate: instance.openedDate,
+    });
     const spentAmount = instance.quotaLookup.get(`${rate.capGroup}::${periodKey}`) ?? 0;
     const isFull = isQuotaFull(spentAmount, rate.capAmount);
     const quotaInfo: BestCardQuotaInfo | undefined = instance.userCardId !== undefined
@@ -363,8 +444,9 @@ export function getBestCardPerCategory(
           capGroup: rate.capGroup,
           capLabel: rate.capLabel || rate.category,
           capPeriod: rate.capPeriod,
+          capResetBasis,
           periodKey,
-          periodLabel: formatPeriodLabel(rate.capPeriod, periodKey),
+          periodLabel: formatPeriodLabel(rate.capPeriod, periodKey, rate.capResetLabel),
           capAmount: rate.capAmount,
           spentAmount,
         }
@@ -445,19 +527,20 @@ export function getBestCardPerCategory(
   const finalResults: BestCardResult[] = [];
   categories.forEach(cat => {
     const tracker = broadTrackers[cat];
-    const result: BestCardResult = tracker.bestCard
-      ? { ...tracker.bestCard }
+    const resolved = tracker.resolveBest();
+    const result: BestCardResult = resolved.bestCard
+      ? { ...resolved.bestCard }
       : {
           category: cat, cardName: 'None', issuer: '', multiplier: 0, cardTemplateId: ''
         };
     result.category = cat;
-    const bypass = tracker.finalizeBypass(result);
-    if (bypass) result.cappedBypass = bypass;
+    if (resolved.cappedBypass) result.cappedBypass = resolved.cappedBypass;
     result.subCategories = [];
 
     if (vendorTrackers[cat]) {
       Object.entries(vendorTrackers[cat]).forEach(([vendorName, vt]) => {
-        const vResult = vt.bestCard ? { ...vt.bestCard } : null;
+        const vResolved = vt.resolveBest();
+        const vResult = vResolved.bestCard ? { ...vResolved.bestCard } : null;
         const rule = VENDOR_RULES.find(r => r.broad === cat && r.vendor === vendorName);
         if (vResult && vResult.multiplier > 0) {
           // For non-inheriting categories (Wholesale Clubs, Live Entertainment),
@@ -469,8 +552,7 @@ export function getBestCardPerCategory(
 
           if (shouldShow) {
             vResult.category = vendorName;
-            const vBypass = vt.finalizeBypass(vResult);
-            if (vBypass) vResult.cappedBypass = vBypass;
+            if (vResolved.cappedBypass) vResult.cappedBypass = vResolved.cappedBypass;
             result.subCategories!.push(vResult);
           }
         }

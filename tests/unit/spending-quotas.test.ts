@@ -6,6 +6,7 @@ import { getBestCardPerCategory, type CardRewardInput } from '../../src/utils/re
 import {
   extractCardCapPools,
   formatPeriodLabel,
+  getAnniversaryPeriodMigrations,
   getPeriodKey,
   isValidPeriodKey,
   parseCapAmountFromLimit,
@@ -77,8 +78,20 @@ describe('Structured cap metadata & period helpers', () => {
 
     assert.equal(isValidPeriodKey('monthly', 'manual-cycle'), true);
     assert.equal(isValidPeriodKey('annual', 'manual-year'), true);
+    assert.equal(isValidPeriodKey('annual', 'manual-anniversary'), true);
     assert.equal(isValidPeriodKey('annual', 'anniv-2026-07-15'), true);
     assert.equal(isValidPeriodKey('annual', 'anniv-2026-02-30'), false);
+
+    // Missing or unparseable anniversary openedDate falls back to manual-anniversary (never Jan 1 calendar reset)
+    assert.equal(
+      getPeriodKey('annual', dec2026, { capResetBasis: 'anniversary', openedDate: 'not-a-date' }),
+      'manual-anniversary',
+    );
+    assert.equal(
+      getPeriodKey('annual', jan2027, { capResetBasis: 'anniversary', openedDate: '' }),
+      'manual-anniversary',
+    );
+    assert.equal(formatPeriodLabel('annual', 'manual-anniversary'), 'Account anniversary (manual reset)');
   });
 
   test('parses dollar cap amounts from human-readable limit strings', () => {
@@ -247,6 +260,49 @@ describe('Shared vs. independent cap pools & Rewards fallback', () => {
     );
     assert.equal(afterAnniv.find(r => r.category === 'Gas')?.multiplier, 2);
     assert.equal(afterAnniv.find(r => r.category === 'Gas')?.quota?.periodKey, 'anniv-2027-07-15');
+  });
+
+  test('Anniversary card with unparseable openedDate uses manual-anniversary, stays full across Jan 1, and reconciles when fixed', () => {
+    const inkCash = getTemplate('chase-ink-cash');
+    const dec20 = new Date(2026, 11, 20, 12, 0, 0);
+    const jan1 = new Date(2027, 0, 1, 12, 0, 0);
+
+    const pools = extractCardCapPools(inkCash, [], dec20, { openedDate: '07/15/2025' });
+    assert.equal(pools.length, 2);
+    assert.equal(pools[0].periodKey, 'manual-anniversary');
+    assert.equal(pools[0].periodLabel, 'Account anniversary (manual reset)');
+
+    const manualQuota = [makeQuota(36, 'gas-restaurants', 'annual', 'manual-anniversary', 25000, 25000)];
+    for (const date of [dec20, jan1]) {
+      const res = getBestCardPerCategory(
+        [{ template: inkCash, userCardId: 36, openedDate: '07/15/2025', spendingQuotas: manualQuota }],
+        date,
+      );
+      assert.equal(res.find(r => r.category === 'Gas')?.multiplier, 1);
+    }
+
+    // Reconciling unparseable openedDate -> valid ISO date migrates manual-anniversary -> anniv-2026-07-15
+    const fixMigrations = getAnniversaryPeriodMigrations(inkCash, '07/15/2025', '2025-07-15', dec20);
+    assert.deepEqual(fixMigrations, [
+      { capGroup: 'office-internet-cable-phone', oldPeriodKey: 'manual-anniversary', newPeriodKey: 'anniv-2026-07-15' },
+      { capGroup: 'gas-restaurants', oldPeriodKey: 'manual-anniversary', newPeriodKey: 'anniv-2026-07-15' },
+    ]);
+
+    // Correcting openedDate from July 15 to July 16 in December migrates anniv-2026-07-15 -> anniv-2026-07-16
+    const shiftMigrations = getAnniversaryPeriodMigrations(inkCash, '2025-07-15', '2025-07-16', dec20);
+    assert.deepEqual(shiftMigrations, [
+      { capGroup: 'office-internet-cable-phone', oldPeriodKey: 'anniv-2026-07-15', newPeriodKey: 'anniv-2026-07-16' },
+      { capGroup: 'gas-restaurants', oldPeriodKey: 'anniv-2026-07-15', newPeriodKey: 'anniv-2026-07-16' },
+    ]);
+
+    // After applying the migration, maxed spend remains active in Rewards under the new periodKey
+    const migratedQuota = [makeQuota(36, 'gas-restaurants', 'annual', 'anniv-2026-07-16', 25000, 25000)];
+    const afterMigration = getBestCardPerCategory(
+      [{ template: inkCash, userCardId: 36, openedDate: '2025-07-16', spendingQuotas: migratedQuota }],
+      dec20,
+    );
+    assert.equal(afterMigration.find(r => r.category === 'Gas')?.multiplier, 1);
+    assert.equal(afterMigration.find(r => r.category === 'Gas')?.cappedBypass?.multiplier, 2);
   });
 
   test('Citi Custom Cash stays full across calendar month boundaries until manually reset', () => {

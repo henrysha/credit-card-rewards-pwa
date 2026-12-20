@@ -180,3 +180,21 @@ Then('the database should have {int} spending quotas', async function (expectedC
   });
   expect(count).toBe(expectedCount);
 });
+
+When('I update the {string} opening date to {string}', async function (cardName: string, newOpenedDate: string) {
+  await this.page.evaluate(
+    async ({ name, openedDate }) => {
+      const w = window as unknown as {
+        db: typeof db;
+        updateCard: (cardId: number, updates: { openedDate?: string }) => Promise<void>;
+      };
+      const cards = await w.db.cards.toArray();
+      const target = cards.find(c =>
+        name.toLowerCase().includes('ink business cash') ? c.cardTemplateId === 'chase-ink-cash' : c.cardTemplateId === name,
+      );
+      if (!target?.id) throw new Error(`Could not find card ${name}`);
+      await w.updateCard(target.id, { openedDate });
+    },
+    { name: cardName, openedDate: newOpenedDate },
+  );
+});

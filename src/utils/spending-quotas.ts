@@ -92,9 +92,9 @@ export function getPeriodKey(
     return capPeriod === 'monthly' ? 'manual-cycle' : 'manual-year';
   }
 
-  if (basis === 'anniversary' && capPeriod === 'annual' && options?.openedDate) {
-    const start = getAnniversaryPeriodStart(options.openedDate, now);
-    if (start) return `anniv-${start}`;
+  if (basis === 'anniversary' && capPeriod === 'annual') {
+    const start = options?.openedDate ? getAnniversaryPeriodStart(options.openedDate, now) : undefined;
+    return start ? `anniv-${start}` : 'manual-anniversary';
   }
 
   const year = now.getFullYear();
@@ -120,6 +120,9 @@ export function formatPeriodLabel(
   }
   if (periodKey === 'manual-year') {
     return capResetLabel || 'Manual reset';
+  }
+  if (periodKey === 'manual-anniversary') {
+    return capResetLabel || 'Account anniversary (manual reset)';
   }
   if (periodKey.startsWith('anniv-')) {
     const startStr = periodKey.slice('anniv-'.length);
@@ -153,7 +156,7 @@ export function isValidPeriodKey(capPeriod: CapPeriod, periodKey: string): boole
     return /^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey) || periodKey === 'manual-cycle';
   }
   if (capPeriod === 'annual') {
-    if (/^\d{4}$/.test(periodKey) || periodKey === 'manual-year') return true;
+    if (/^\d{4}$/.test(periodKey) || periodKey === 'manual-year' || periodKey === 'manual-anniversary') return true;
     if (periodKey.startsWith('anniv-')) {
       return isValidIsoCalendarDate(periodKey.slice('anniv-'.length));
     }
@@ -328,4 +331,45 @@ export function formatCurrency(amount: number): string {
     minimumFractionDigits: hasCents ? 2 : 0,
     maximumFractionDigits: 2,
   })}`;
+}
+
+export interface AnniversaryPeriodMigration {
+  capGroup: string;
+  oldPeriodKey: string;
+  newPeriodKey: string;
+}
+
+/**
+ * Compute active anniversary-pool periodKey transitions when a card's openedDate changes.
+ * Also handles migrating from 'manual-anniversary' when an unparseable date is fixed.
+ */
+export function getAnniversaryPeriodMigrations(
+  template: CardTemplate,
+  oldOpenedDate: string | undefined,
+  newOpenedDate: string | undefined,
+  now: Date = new Date(),
+): AnniversaryPeriodMigration[] {
+  const seenGroups = new Set<string>();
+  const migrations: AnniversaryPeriodMigration[] = [];
+
+  for (const rate of template.earningRates) {
+    if (rate.capPeriod !== 'annual' || rate.capResetBasis !== 'anniversary' || !rate.capGroup) continue;
+    if (seenGroups.has(rate.capGroup)) continue;
+    seenGroups.add(rate.capGroup);
+
+    const oldPeriodKey = getPeriodKey('annual', now, {
+      capResetBasis: 'anniversary',
+      openedDate: oldOpenedDate,
+    });
+    const newPeriodKey = getPeriodKey('annual', now, {
+      capResetBasis: 'anniversary',
+      openedDate: newOpenedDate,
+    });
+
+    if (oldPeriodKey !== newPeriodKey) {
+      migrations.push({ capGroup: rate.capGroup, oldPeriodKey, newPeriodKey });
+    }
+  }
+
+  return migrations;
 }

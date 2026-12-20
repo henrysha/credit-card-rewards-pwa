@@ -104,3 +104,13 @@ Feature: Earning quota tracking and Rewards fallback
     And I choose the exported JSON backup
     And I replace the device data with the backup
     Then I should see "American Express Gold" on the cards page
+
+  Scenario: Updating Ink Cash opening date reconciles active anniversary quota rows
+    Given the rewards date is "2026-12-20"
+    And my wallet has a "Chase Ink Business Cash" opened on "2025-07-15"
+    When I view the card detail for "Chase Ink Business Cash"
+    And I mark the "gas-restaurants" quota full on the card detail page
+    And I update the "Chase Ink Business Cash" opening date to "2025-07-16"
+    Then the "gas-restaurants" quota should show the "Cap Full" badge
+    When I navigate to the "Dashboard"
+    Then I should see "Gas" in the best card section with "Chase Ink Business Cash" and "1x" multiplier

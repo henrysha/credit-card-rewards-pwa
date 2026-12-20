@@ -17,7 +17,7 @@ import type {
 import { isPerkAvailable, isPerkOffered, isUserPerkAvailable, getRetiredPerkEntitlementEnd } from '../utils/perk-availability';
 import { evaluateChase524 } from '../utils/churning';
 import { getEffectiveDate, getLocalDateString, hasRotatingRewards, parseDate } from '../utils/quarterly-rewards';
-import { getPeriodKey, sanitizeSpentAmount } from '../utils/spending-quotas';
+import { getAnniversaryPeriodMigrations, getPeriodKey, sanitizeSpentAmount } from '../utils/spending-quotas';
 
 // ── Helpers for computing renewal dates ──
 
@@ -108,6 +108,7 @@ if (typeof window !== 'undefined') {
     upsertSpendingQuota: typeof upsertSpendingQuota;
     markSpendingQuotaFull: typeof markSpendingQuotaFull;
     resetSpendingQuota: typeof resetSpendingQuota;
+    updateCard: typeof updateCard;
   };
   w.refreshExpiredPerks = refreshExpiredPerks;
   w.syncCardPerks = syncCardPerks;
@@ -121,6 +122,7 @@ if (typeof window !== 'undefined') {
   w.upsertSpendingQuota = upsertSpendingQuota;
   w.markSpendingQuotaFull = markSpendingQuotaFull;
   w.resetSpendingQuota = resetSpendingQuota;
+  w.updateCard = updateCard;
 }
 
 // ── Card operations ──
@@ -322,7 +324,7 @@ export async function updateCard(
     }
   }
 
-  await db.transaction('rw', db.cards, db.signupBonuses, async () => {
+  await db.transaction('rw', [db.cards, db.signupBonuses, db.spendingQuotas], async () => {
     const card = await db.cards.get(cardId);
     if (!card) return;
 
@@ -332,20 +334,60 @@ export async function updateCard(
     }
 
     if (updates.openedDate !== undefined && updates.openedDate !== card.openedDate) {
-      const bonuses = await db.signupBonuses.where('cardId').equals(cardId).toArray();
-      for (const bonus of bonuses) {
-        const template = getCardTemplate(bonus.cardTemplateId);
-        if (!template || bonus.completed || bonus.targetSpend <= 0 || !bonus.id) continue;
-        const offer = template.signupBonus;
-        const originalDeadline = bonusDeadline(card.openedDate, offer);
-        const legacyDeadline = offer.timeMonths === undefined
-          ? undefined
-          : addMonths(new Date(card.openedDate), offer.timeMonths).toISOString().split('T')[0];
-        // Only adjust deadlines that still match the generated default.
-        if (bonus.deadline === originalDeadline || bonus.deadline === legacyDeadline) {
-          await db.signupBonuses.update(bonus.id, {
-            deadline: bonusDeadline(updates.openedDate, offer),
-          });
+      if (isCalendarDate(card.openedDate)) {
+        const bonuses = await db.signupBonuses.where('cardId').equals(cardId).toArray();
+        for (const bonus of bonuses) {
+          const template = getCardTemplate(bonus.cardTemplateId);
+          if (!template || bonus.completed || bonus.targetSpend <= 0 || !bonus.id) continue;
+          const offer = template.signupBonus;
+          const originalDeadline = bonusDeadline(card.openedDate, offer);
+          const legacyDeadline = offer.timeMonths === undefined
+            ? undefined
+            : addMonths(new Date(card.openedDate), offer.timeMonths).toISOString().split('T')[0];
+          // Only adjust deadlines that still match the generated default.
+          if (bonus.deadline === originalDeadline || bonus.deadline === legacyDeadline) {
+            await db.signupBonuses.update(bonus.id, {
+              deadline: bonusDeadline(updates.openedDate, offer),
+            });
+          }
+        }
+      }
+
+      // Reconcile active anniversary-based spending quota rows to the new periodKey
+      const cardTemplate = getCardTemplate(card.cardTemplateId);
+      if (cardTemplate) {
+        const effectiveNow = getEffectiveDate();
+        const migrations = getAnniversaryPeriodMigrations(
+          cardTemplate,
+          card.openedDate,
+          updates.openedDate,
+          effectiveNow,
+        );
+        const updatedAt = effectiveNow.toISOString();
+        for (const { capGroup, oldPeriodKey, newPeriodKey } of migrations) {
+          const oldRow = await db.spendingQuotas
+            .where('[cardId+capGroup+periodKey]')
+            .equals([cardId, capGroup, oldPeriodKey])
+            .first();
+          if (!oldRow?.id) continue;
+
+          const existingNewRow = await db.spendingQuotas
+            .where('[cardId+capGroup+periodKey]')
+            .equals([cardId, capGroup, newPeriodKey])
+            .first();
+
+          if (existingNewRow?.id !== undefined) {
+            await db.spendingQuotas.update(existingNewRow.id, {
+              spentAmount: Math.max(oldRow.spentAmount, existingNewRow.spentAmount),
+              updatedAt,
+            });
+            await db.spendingQuotas.delete(oldRow.id);
+          } else {
+            await db.spendingQuotas.update(oldRow.id, {
+              periodKey: newPeriodKey,
+              updatedAt,
+            });
+          }
         }
       }
     }

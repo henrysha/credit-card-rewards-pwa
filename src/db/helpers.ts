@@ -822,7 +822,10 @@ export async function syncCardPerks(): Promise<void> {
 
 export async function refreshExpiredPerks(): Promise<number> {
   const now = new Date();
-  const today = now.toISOString().split('T')[0];
+  // Local calendar day, matching computeAnniversaryPeriod/getLocalDateString:
+  // a UTC date would expire anniversary credits the evening before for users
+  // west of UTC.
+  const today = getLocalDateString(now);
   // Scan all periods: a permanent expiration can precede a renewal date,
   // including the non-renewing one-time and ongoing sentinels.
   const expiredPerks = await db.perks.toArray();

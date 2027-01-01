@@ -87,6 +87,9 @@ Feature: Bilt Card 2.0 family
     When the perk clock moves to "2028-01-02T17:00:00Z" without lifecycle cleanup
     And the app refreshes expired perks
     Then the saved "bilt-palladium-annual-cash" perk should be "used" with period "2027-07-01" to "2028-06-30"
+    When the perk clock moves to "2028-07-01T00:30:00Z" without lifecycle cleanup
+    And the app refreshes expired perks
+    Then the saved "bilt-palladium-annual-cash" perk should be "used" with period "2027-07-01" to "2028-06-30"
     When the perk clock moves to "2028-07-01T17:00:00Z" without lifecycle cleanup
     And the app refreshes expired perks
     Then the saved "bilt-palladium-annual-cash" perk should be "unused" with period "2028-07-01" to "2029-06-30"

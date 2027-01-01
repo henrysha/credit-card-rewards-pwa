@@ -47,3 +47,16 @@ Feature: Bilt Card 2.0 family
     Given I have added the "Bilt Blue Card" card
     When I attempt a direct product change to "Bilt Obsidian Card"
     Then the direct product change should be rejected without mutating the account
+
+  Scenario: 2027 Bilt annual credits replace hotel credits for new accounts
+    Given I am on the "Catalog" page
+    When I click on the card "Bilt Obsidian Card"
+    Then I should see "$100 Annual Bilt Cash" perk
+    And I should not see "$100 Bilt Travel Hotel Credit" perk
+    And the "$100 Annual Bilt Cash" perk description should mention "Legacy Election"
+  Scenario: 2027 Palladium annual Bilt Cash replaces hotel credit for new accounts
+    Given I am on the "Catalog" page
+    When I click on the card "Bilt Palladium Card"
+    Then I should see "$600 Annual Bilt Cash" perk
+    And I should not see "$400 Bilt Travel Hotel Credit" perk
+    And the "$600 Annual Bilt Cash" perk description should mention "replacing the former $200"

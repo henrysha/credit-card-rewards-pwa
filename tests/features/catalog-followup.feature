@@ -27,7 +27,7 @@ Feature: Reverified October 18 catalog follow-up
       | Robinhood Gold Card                               | Foreign Transaction Fee Terms            | on or after 2026-07-01             |
       | Robinhood Gold Card                               | DashPass 6-Month Trial                    | auto-renews                        |
       | Robinhood Gold Card                               | In-App Dining Merchant Offers            | Individual Offer Terms             |
-      | Bilt Blue Card                                    | Flexible Bilt Cash                       | Choose the Flexible Bilt Cash option |
+      | Bilt Blue Card                                    | Flexible Bilt Cash (Legacy Election only) | Legacy Election                    |
       | Bilt Obsidian Card                                | Bilt Point Accelerator                   | up to five activations             |
       | Citi® / AAdvantage® Globe™ Mastercard®             | Flight Streak Bonus                      | per status qualification year      |
       | Citi® / AAdvantage® Globe™ Mastercard®             | Companion Certificate                    | second cardmembership year         |

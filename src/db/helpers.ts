@@ -102,15 +102,19 @@ export function computeAnniversaryPeriod(openedDate: string, now: Date = new Dat
   const opened = new Date(`${openedDate}T00:00:00Z`);
   if (Number.isNaN(opened.getTime())) return computePeriod('annual', now);
   const today = getLocalDateString(now);
-  const start = new Date(opened);
-  while (true) {
-    const next = new Date(start);
-    next.setUTCFullYear(next.getUTCFullYear() + 1);
-    if (fmt(next) > today) break;
-    start.setUTCFullYear(start.getUTCFullYear() + 1);
+  // Derive each anniversary from the original opening month/day, clamping
+  // Feb 29 to Feb 28 in non-leap years so the anchor is never lost.
+  const anniversaryIn = (year: number): Date => {
+    const d = new Date(Date.UTC(year, opened.getUTCMonth(), 1));
+    const lastDay = new Date(Date.UTC(year, opened.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(opened.getUTCDate(), lastDay));
+    return d;
+  };
+  let start = anniversaryIn(opened.getUTCFullYear());
+  while (fmt(anniversaryIn(start.getUTCFullYear() + 1)) <= today) {
+    start = anniversaryIn(start.getUTCFullYear() + 1);
   }
-  const end = new Date(start);
-  end.setUTCFullYear(end.getUTCFullYear() + 1);
+  const end = anniversaryIn(start.getUTCFullYear() + 1);
   end.setUTCDate(end.getUTCDate() - 1);
   return { start: fmt(start), end: fmt(end) };
 }

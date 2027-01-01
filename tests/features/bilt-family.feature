@@ -76,3 +76,17 @@ Feature: Bilt Card 2.0 family
     Then the saved "bilt-palladium-annual-cash" perk count should be 1
     And the saved "bilt-palladium-hotel-credit" perk count should be 0
     And the saved "bilt-palladium-cash" perk count should be 0
+
+  Scenario: Anniversary Bilt Cash renews on the card anniversary, not January 1
+    Given the perk calendar uses "America/New_York" at "2027-07-01T17:00:00Z"
+    And I have added the "Bilt Palladium Card" card
+    And the saved "Bilt Palladium Card" card was opened on "2027-07-01"
+    When the app syncs catalog perks
+    Then the saved "bilt-palladium-annual-cash" perk should be "unused" with period "2027-07-01" to "2028-06-30"
+    Given the saved "bilt-palladium-annual-cash" perk is marked used
+    When the perk clock moves to "2028-01-02T17:00:00Z" without lifecycle cleanup
+    And the app refreshes expired perks
+    Then the saved "bilt-palladium-annual-cash" perk should be "used" with period "2027-07-01" to "2028-06-30"
+    When the perk clock moves to "2028-07-01T17:00:00Z" without lifecycle cleanup
+    And the app refreshes expired perks
+    Then the saved "bilt-palladium-annual-cash" perk should be "unused" with period "2028-07-01" to "2029-06-30"

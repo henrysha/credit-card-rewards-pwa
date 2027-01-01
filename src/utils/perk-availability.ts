@@ -46,11 +46,16 @@ export function getTransitionDate(openedDate: string, year: number): string {
   if (Number.isNaN(opened.getTime())) return '9999-12-31';
   const jan1 = `${year}-01-01`;
   if (openedDate >= jan1) return openedDate;
-  const anniversary = new Date(opened);
-  while (anniversary.toISOString().split('T')[0] < jan1) {
-    anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 1);
-  }
-  return anniversary.toISOString().split('T')[0];
+  // Derive each anniversary from the original opening month/day, clamping
+  // Feb 29 to Feb 28 in non-leap years so the anchor is never lost.
+  const anniversaryIn = (y: number): string => {
+    const lastDay = new Date(Date.UTC(y, opened.getUTCMonth() + 1, 0)).getUTCDate();
+    const day = Math.min(opened.getUTCDate(), lastDay);
+    return new Date(Date.UTC(y, opened.getUTCMonth(), day)).toISOString().split('T')[0];
+  };
+  let y = opened.getUTCFullYear();
+  while (anniversaryIn(y) < jan1) y += 1;
+  return anniversaryIn(y);
 }
 
 /**

@@ -14,7 +14,7 @@ import type {
   UserCard,
   UserPerk,
 } from './types';
-import { isPerkAvailable, isPerkOffered, isUserPerkAvailable, getRetiredPerkEntitlementEnd } from '../utils/perk-availability';
+import { isPerkAvailable, isPerkOffered, isPerkEffectiveForCard, isUserPerkAvailable, getRetiredPerkEntitlementEnd } from '../utils/perk-availability';
 import { evaluateChase524 } from '../utils/churning';
 import { getEffectiveDate, getLocalDateString, hasRotatingRewards, parseDate } from '../utils/quarterly-rewards';
 import { getAnniversaryPeriodMigrations, getPeriodKey, sanitizeSpentAmount } from '../utils/spending-quotas';
@@ -91,6 +91,46 @@ export function computePeriod(renewalPeriod: RenewalPeriod, now: Date = new Date
     default:
       return { start: fmt(now), end: '9999-12-31' };
   }
+}
+
+/**
+ * Period for an anniversary-awarded annual credit: from the most recent card
+ * anniversary (or opening) through the day before the next anniversary.
+ */
+export function computeAnniversaryPeriod(openedDate: string, now: Date = new Date()): { start: string; end: string } {
+  const fmt = (d: Date) => d.toISOString().split('T')[0];
+  const opened = new Date(`${openedDate}T00:00:00Z`);
+  if (Number.isNaN(opened.getTime())) return computePeriod('annual', now);
+  const today = getLocalDateString(now);
+  // Derive each anniversary from the original opening month/day, clamping
+  // Feb 29 to Feb 28 in non-leap years so the anchor is never lost.
+  const anniversaryIn = (year: number): Date => {
+    const d = new Date(Date.UTC(year, opened.getUTCMonth(), 1));
+    const lastDay = new Date(Date.UTC(year, opened.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(opened.getUTCDate(), lastDay));
+    return d;
+  };
+  let start = anniversaryIn(opened.getUTCFullYear());
+  while (fmt(anniversaryIn(start.getUTCFullYear() + 1)) <= today) {
+    start = anniversaryIn(start.getUTCFullYear() + 1);
+  }
+  const end = anniversaryIn(start.getUTCFullYear() + 1);
+  end.setUTCDate(end.getUTCDate() - 1);
+  return { start: fmt(start), end: fmt(end) };
+}
+
+/** Period for a perk on a specific account (anniversary-aware when flagged). */
+export function computePerkPeriod(perk: PerkTemplate, openedDate: string, now: Date = new Date()): { start: string; end: string } {
+  return perk.anniversaryAnnual ? computeAnniversaryPeriod(openedDate, now) : computePeriod(perk.renewalPeriod, now);
+}
+
+/** Whether a template perk should be granted to / kept on a saved account. */
+function perkAppliesToCard(perk: PerkTemplate, openedDate: string, now: Date, legacyElection = false): boolean {
+  if (!isPerkEffectiveForCard(perk, openedDate, now, legacyElection)) return false;
+  // Legacy perks are retired from the catalog but still granted to accounts
+  // that predate the refresh and have not transitioned yet.
+  if (perk.legacyTransitionYear !== undefined) return isPerkAvailable(perk, now);
+  return isPerkOffered(perk, now);
 }
 
 // Expose to window for BDD testing
@@ -258,10 +298,11 @@ export async function addCard(
     additionalBonus: template.signupBonus.additionalBonus,
   } as SignupBonus);
 
-  // Create perk instances (retired perks are never granted to new cards)
+  // Create perk instances for benefits effective for this account's opening
+  // date (retired perks are never granted; legacy perks only pre-transition)
   const now = new Date();
-  const perksToAdd: UserPerk[] = template.perks.filter(p => isPerkOffered(p, now)).map((p: PerkTemplate) => {
-    const period = computePeriod(p.renewalPeriod, now);
+  const perksToAdd: UserPerk[] = template.perks.filter(p => perkAppliesToCard(p, openedDate, now)).map((p: PerkTemplate) => {
+    const period = computePerkPeriod(p, openedDate, now);
     return {
       cardId: cardId as number,
       perkTemplateId: p.id,
@@ -497,10 +538,13 @@ export async function productChangeCard(
     status: 'active',
   } as UserCard);
 
-  // 4. Create new perks for the target template (retired perks are never granted)
+  // 4. Create new perks for the target template (retired perks are never
+  // granted; refreshed/legacy benefits follow the account's transition date)
   const now = new Date();
-  const perksToAdd: UserPerk[] = targetTemplate.perks.filter(p => isPerkOffered(p, now)).map((p: PerkTemplate) => {
-    const period = computePeriod(p.renewalPeriod, now);
+  const perksToAdd: UserPerk[] = targetTemplate.perks
+    .filter(p => perkAppliesToCard(p, oldCard.openedDate, now, oldCard.legacyElection))
+    .map((p: PerkTemplate) => {
+    const period = computePerkPeriod(p, oldCard.openedDate, now);
     return {
       cardId: newCardId as number,
       perkTemplateId: p.id,
@@ -707,7 +751,11 @@ export async function syncCardPerks(): Promise<void> {
       const inTemplate = template.perks.find(pt => pt.id === p.perkTemplateId);
       if (!inTemplate) {
         await db.perks.delete(p.id!);
-      } else if (inTemplate.retired) {
+      } else if (!isPerkEffectiveForCard(inTemplate, card.openedDate, now, card.legacyElection)) {
+        // Refreshed benefit not yet in effect for this account, or legacy
+        // benefit whose transition date has passed.
+        await db.perks.delete(p.id!);
+      } else if (inTemplate.retired && inTemplate.legacyTransitionYear === undefined) {
         const entitlementEnd = getRetiredPerkEntitlementEnd(card.openedDate);
         if (entitlementEnd < getLocalDateString(now)) {
           await db.perks.delete(p.id!);
@@ -723,7 +771,8 @@ export async function syncCardPerks(): Promise<void> {
     for (const p of existingPerks) {
       if (p.used) continue;
       const inTemplate = template.perks.find(pt => pt.id === p.perkTemplateId);
-      if (inTemplate && isPerkAvailable(inTemplate, now)) {
+      if (inTemplate && isPerkAvailable(inTemplate, now)
+        && isPerkEffectiveForCard(inTemplate, card.openedDate, now, card.legacyElection)) {
         const updates: Partial<UserPerk> = {
           perkName: inTemplate.name,
           category: inTemplate.category,
@@ -732,20 +781,25 @@ export async function syncCardPerks(): Promise<void> {
           periodValue: inTemplate.periodValue,
           active: p.active !== false,
         };
-        if (inTemplate.retired) {
+        if (inTemplate.anniversaryAnnual) {
+          const period = computeAnniversaryPeriod(card.openedDate, now);
+          updates.currentPeriodStart = period.start;
+          updates.currentPeriodEnd = period.end;
+        } else if (inTemplate.retired && inTemplate.legacyTransitionYear === undefined) {
           updates.currentPeriodEnd = getRetiredPerkEntitlementEnd(card.openedDate);
         }
         await db.perks.update(p.id!, updates);
       }
     }
 
-    // 3. Add missing perks that are newly added to the template.
-    // Retired perks are never granted, even to cards opened before retirement.
+    // 3. Add missing perks that are newly added to the template and effective
+    // for this account. Retired perks are never granted, except legacy perks
+    // for pre-refresh accounts that have not transitioned yet.
     for (const pt of template.perks) {
-      if (!isPerkOffered(pt, now)) continue;
+      if (!perkAppliesToCard(pt, card.openedDate, now, card.legacyElection)) continue;
       const existing = existingPerks.find(p => p.perkTemplateId === pt.id);
       if (!existing) {
-        const period = computePeriod(pt.renewalPeriod, now);
+        const period = computePerkPeriod(pt, card.openedDate, now);
         await db.perks.add({
           cardId: card.id!,
           perkTemplateId: pt.id,
@@ -768,7 +822,10 @@ export async function syncCardPerks(): Promise<void> {
 
 export async function refreshExpiredPerks(): Promise<number> {
   const now = new Date();
-  const today = now.toISOString().split('T')[0];
+  // Local calendar day, matching computeAnniversaryPeriod/getLocalDateString:
+  // a UTC date would expire anniversary credits the evening before for users
+  // west of UTC.
+  const today = getLocalDateString(now);
   // Scan all periods: a permanent expiration can precede a renewal date,
   // including the non-renewing one-time and ongoing sentinels.
   const expiredPerks = await db.perks.toArray();
@@ -785,7 +842,13 @@ export async function refreshExpiredPerks(): Promise<number> {
       if (!perk.used) await db.perks.delete(perk.id!);
       continue; // Used history must never be reset or renewed.
     }
-    if (perkTemplate?.retired) {
+    if (perkTemplate && !isPerkEffectiveForCard(perkTemplate, card.openedDate, now, card.legacyElection)) {
+      // Legacy benefit past its transition date (or refreshed benefit not yet
+      // in effect): remove the unused tracker; used history is retained.
+      if (!perk.used) await db.perks.delete(perk.id!);
+      continue;
+    }
+    if (perkTemplate?.retired && perkTemplate.legacyTransitionYear === undefined) {
       // A retired perk ends with the cardholder's own first-year entitlement.
       const entitlementEnd = getRetiredPerkEntitlementEnd(card.openedDate);
       if (entitlementEnd < today && !perk.used) await db.perks.delete(perk.id!);
@@ -800,7 +863,7 @@ export async function refreshExpiredPerks(): Promise<number> {
       continue;
     }
 
-    const newPeriod = computePeriod(perkTemplate.renewalPeriod, now);
+    const newPeriod = computePerkPeriod(perkTemplate, card.openedDate, now);
     await db.perks.update(perk.id!, {
       perkName: perkTemplate.name,
       category: perkTemplate.category,

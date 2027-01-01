@@ -274,3 +274,36 @@ Then('the perk {string} active status in DB should be {string}', async function 
   }, name);
   expect(active).toBe(expected);
 });
+
+Given('the saved {string} card was opened on {string}', async function (cardName: string, openedDate: string) {
+  await this.page.evaluate(async ({ name, opened }: { name: string; opened: string }) => {
+    const w = window as unknown as {
+      db: {
+        cards: { toArray: () => Promise<{ id?: number; cardTemplateId: string; status: string }[]>; update: (id: number, data: Record<string, unknown>) => Promise<void> };
+      };
+      cardTemplates: { id: string; name: string }[];
+    };
+    const template = w.cardTemplates.find(c => c.name === name);
+    if (!template) throw new Error(`No catalog card named ${name}`);
+    const card = (await w.db.cards.toArray()).find(c => c.cardTemplateId === template.id && c.status === 'active');
+    if (!card?.id) throw new Error(`No active saved ${name} card found`);
+    await w.db.cards.update(card.id, { openedDate: opened });
+  }, { name: cardName, opened: openedDate });
+});
+
+Given('the saved {string} perk is marked used', async function (perkId: string) {
+  await this.page.evaluate(async (id: string) => {
+    const db = (window as unknown as { db: { perks: { toArray: () => Promise<{ id?: number; perkTemplateId: string }[]>; update: (id: number, data: Record<string, unknown>) => Promise<void> } } }).db;
+    const perk = (await db.perks.toArray()).find(p => p.perkTemplateId === id);
+    if (!perk?.id) throw new Error(`Saved perk ${id} not found`);
+    await db.perks.update(perk.id, { used: true, usedDate: new Date().toISOString().split('T')[0] });
+  }, perkId);
+});
+
+Then('the saved {string} perk should be {string} with period {string} to {string}', async function (perkId: string, state: string, start: string, end: string) {
+  await expect.poll(() => this.page.evaluate(async (id: string) => {
+    const db = (window as unknown as { db: { perks: { toArray: () => Promise<{ perkTemplateId: string; used: boolean; currentPeriodStart: string; currentPeriodEnd: string }[]> } } }).db;
+    const perk = (await db.perks.toArray()).find(p => p.perkTemplateId === id);
+    return perk ? `${perk.used ? 'used' : 'unused'} ${perk.currentPeriodStart} ${perk.currentPeriodEnd}` : 'missing';
+  }, perkId)).toBe(`${state} ${start} ${end}`);
+});

@@ -8,7 +8,7 @@ Feature: Current Amex Platinum lodging credit
     Then I should see "$600 Lodging Credit" perk
     And I should not see "$600 Hotel Credit" perk
     And the "$600 Lodging Credit" perk description should mention "Airbnb Luxe"
-    And the "$600 Lodging Credit" perk description should mention "from 1/1/2027"
+    And the "$600 Lodging Credit" perk description should mention "effective 1/1/2027"
 
   Scenario: Catalog shows the new $250 Airbnb Experiences credit
     Given I am on the "Catalog" page

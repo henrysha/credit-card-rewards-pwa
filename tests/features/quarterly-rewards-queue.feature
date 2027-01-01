@@ -18,22 +18,22 @@ Feature: Quarterly Rewards Queue and Rotation
   Scenario: Pre-boundary current rewards apply and queued rewards do not apply prematurely
     Given I have added the "Chase Freedom Flex" card
     When I navigate to the card detail page for "Chase Freedom Flex"
-    And I add a current quarter reward for "Gas" with "5x" multiplier
+    And I add a current quarter reward for "Rental Cars" with "5x" multiplier
     And I queue a next quarter reward for "Online Shopping" with "5x" multiplier
     When I navigate to the "Dashboard"
-    Then I should see "Gas" in the best card section with "Chase Freedom Flex" and "5x" multiplier
+    Then I should see "Rental Cars" in the best card section with "Chase Freedom Flex" and "5x" multiplier
     And I should not see "Online Shopping" in the best card section with "Chase Freedom Flex" and "5x" multiplier
 
   Scenario: Automatic rotation on calendar quarter boundary while app remains open
     Given I have added the "Chase Freedom Flex" card
     When I navigate to the card detail page for "Chase Freedom Flex"
-    And I add a current quarter reward for "Gas" with "5x" multiplier
+    And I add a current quarter reward for "Rental Cars" with "5x" multiplier
     And I queue a next quarter reward for "Online Shopping" with "5x" multiplier
     When I navigate to the "Dashboard"
-    Then I should see "Gas" in the best card section with "Chase Freedom Flex" and "5x" multiplier
+    Then I should see "Rental Cars" in the best card section with "Chase Freedom Flex" and "5x" multiplier
     When the calendar reaches the next quarter boundary while the app is open
     Then I should see "Online Shopping" in the best card section with "Chase Freedom Flex" and "5x" multiplier
-    And I should not see "Gas" in the best card section with "Chase Freedom Flex" and "5x" multiplier
+    And I should not see "Rental Cars" in the best card section with "Chase Freedom Flex" and "5x" multiplier
 
   Scenario: Automatic activation after reopening the app
     Given I have added the "Chase Freedom Flex" card
@@ -48,12 +48,12 @@ Feature: Quarterly Rewards Queue and Rotation
     Given I open the app in a timezone ahead of UTC
     And I have added the "Chase Freedom Flex" card
     When I navigate to the card detail page for "Chase Freedom Flex"
-    And I add a current quarter reward for "Gas" with "5x" multiplier
+    And I add a current quarter reward for "Rental Cars" with "5x" multiplier
     And I queue a next quarter reward for "Online Shopping" with "5x" multiplier
     When local midnight arrives for the new quarter while UTC is still the previous day
     When I navigate to the "Dashboard"
     Then I should see "Online Shopping" in the best card section with "Chase Freedom Flex" and "5x" multiplier
-    And I should not see "Gas" in the best card section with "Chase Freedom Flex" and "5x" multiplier
+    And I should not see "Rental Cars" in the best card section with "Chase Freedom Flex" and "5x" multiplier
 
   Scenario: December-January rollover and reopening
     Given the current date is in December
@@ -90,9 +90,9 @@ Feature: Quarterly Rewards Queue and Rotation
   Scenario: Optional quarterly limit clearing and custom multiplier feedback
     Given I have added the "Chase Freedom Flex" card
     When I navigate to the card detail page for "Chase Freedom Flex"
-    When I queue a next quarter reward for "Gas" with "7x" multiplier and cleared limit
-    Then I should see a toast confirming "Queued Gas (7x)"
-    And the queued reward for "Gas" should not have a spend limit displayed
+    When I queue a next quarter reward for "Rental Cars" with "7x" multiplier and cleared limit
+    Then I should see a toast confirming "Queued Rental Cars (7x)"
+    And the queued reward for "Rental Cars" should not have a spend limit displayed
 
   Scenario: Managing queued rewards by removing an item from the queue
     Given I have added the "Chase Freedom Flex" card

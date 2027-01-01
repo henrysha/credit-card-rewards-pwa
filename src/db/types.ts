@@ -93,6 +93,22 @@ export interface PerkTemplate {
    * added or product-changed cards and never shown as a current offer.
    */
   retired?: boolean;
+  /**
+   * Year a refreshed benefit takes effect: accounts opened on/after Jan 1 of
+   * this year get it immediately; earlier accounts get it at their first card
+   * anniversary on/after Jan 1 of this year (unless they made a legacy
+   * election, see UserCard.legacyElection).
+   */
+  transitionYear?: number;
+  /**
+   * Legacy benefit replaced in this year: kept for accounts opened before
+   * Jan 1 of this year until their first card anniversary on/after Jan 1 of
+   * this year, or indefinitely with a legacy election. Pair with
+   * `retired: true` to hide it from the catalog for new applicants.
+   */
+  legacyTransitionYear?: number;
+  /** Annual credit awarded on the card anniversary, not the calendar year. */
+  anniversaryAnnual?: boolean;
 }
 
 /** A second tier or companion benefit awarded with a sign-up offer. */
@@ -152,6 +168,8 @@ export interface UserCard {
   openedDate: string;       // ISO date
   annualFeeDate: string;    // ISO date for next annual fee
   annualFeeAnchorDate?: string; // Original anniversary, retained through leap-day clamping
+  /** Issuer legacy-benefit election (e.g. Bilt Legacy Election): keep pre-refresh benefits instead of transitioning. */
+  legacyElection?: boolean;
   status: 'active' | 'closed' | 'product-changed';
   closedDate?: string;
   notes?: string;

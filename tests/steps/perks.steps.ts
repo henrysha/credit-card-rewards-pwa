@@ -274,3 +274,19 @@ Then('the perk {string} active status in DB should be {string}', async function 
   }, name);
   expect(active).toBe(expected);
 });
+
+Given('the saved {string} card was opened on {string}', async function (cardName: string, openedDate: string) {
+  await this.page.evaluate(async ({ name, opened }: { name: string; opened: string }) => {
+    const w = window as unknown as {
+      db: {
+        cards: { toArray: () => Promise<{ id?: number; cardTemplateId: string; status: string }[]>; update: (id: number, data: Record<string, unknown>) => Promise<void> };
+      };
+      cardTemplates: { id: string; name: string }[];
+    };
+    const template = w.cardTemplates.find(c => c.name === name);
+    if (!template) throw new Error(`No catalog card named ${name}`);
+    const card = (await w.db.cards.toArray()).find(c => c.cardTemplateId === template.id && c.status === 'active');
+    if (!card?.id) throw new Error(`No active saved ${name} card found`);
+    await w.db.cards.update(card.id, { openedDate: opened });
+  }, { name: cardName, opened: openedDate });
+});

@@ -34,3 +34,47 @@ export function isUserPerkAvailable(perk: UserPerk, now: Date = new Date()): boo
   }
   return true;
 }
+
+/**
+ * Date a refreshed benefit takes effect for an account: the opening date for
+ * accounts opened on/after Jan 1 of `year`, otherwise the first card
+ * anniversary on/after Jan 1 of `year`. Unparseable opening dates never
+ * transition, so saved legacy benefits are preserved rather than deleted.
+ */
+export function getTransitionDate(openedDate: string, year: number): string {
+  const opened = new Date(`${openedDate}T00:00:00Z`);
+  if (Number.isNaN(opened.getTime())) return '9999-12-31';
+  const jan1 = `${year}-01-01`;
+  if (openedDate >= jan1) return openedDate;
+  const anniversary = new Date(opened);
+  while (anniversary.toISOString().split('T')[0] < jan1) {
+    anniversary.setUTCFullYear(anniversary.getUTCFullYear() + 1);
+  }
+  return anniversary.toISOString().split('T')[0];
+}
+
+/**
+ * Whether a perk applies to a saved account today, honoring benefit-refresh
+ * transitions: refreshed perks (`transitionYear`) start at the account's
+ * transition date; legacy perks (`legacyTransitionYear`) end there. A legacy
+ * election keeps legacy perks and blocks refreshed ones indefinitely.
+ */
+export function isPerkEffectiveForCard(
+  perk: PerkTemplate | undefined,
+  openedDate: string,
+  now: Date = new Date(),
+  legacyElection = false,
+): boolean {
+  if (!perk) return false;
+  const today = getLocalDateString(now);
+  if (perk.transitionYear !== undefined) {
+    if (legacyElection) return false;
+    return today >= getTransitionDate(openedDate, perk.transitionYear);
+  }
+  if (perk.legacyTransitionYear !== undefined) {
+    if (openedDate >= `${perk.legacyTransitionYear}-01-01`) return false;
+    if (legacyElection) return true;
+    return today < getTransitionDate(openedDate, perk.legacyTransitionYear);
+  }
+  return true;
+}

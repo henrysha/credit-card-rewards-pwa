@@ -96,7 +96,7 @@ Feature: Card Catalog
     When I click on the card "Chase Sapphire Preferred"
     Then I should see "$100 Hotel Credit" perk
     And I should see "$120 Global Entry/TSA PreCheck" perk
-    And I should see "Apple TV+ Subscription" perk
+    And I should not see "Apple TV+ Subscription" perk
     And I should see "Emergency Evacuation & Transportation" perk
     And I should not see "$50 Hotel Credit" perk
     And I should not see "10% Anniversary Points Bonus" perk

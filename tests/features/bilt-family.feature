@@ -60,3 +60,19 @@ Feature: Bilt Card 2.0 family
     Then I should see "$600 Annual Bilt Cash" perk
     And I should not see "$400 Bilt Travel Hotel Credit" perk
     And the "$600 Annual Bilt Cash" perk description should mention "replacing the former $200"
+
+  Scenario: Pre-2027 Palladium keeps legacy benefits until its 2027 anniversary
+    Given I have added the "Bilt Palladium Card" card
+    And the saved "Bilt Palladium Card" card was opened on "2026-07-01"
+    When the app syncs catalog perks
+    Then the saved "bilt-palladium-hotel-credit" perk count should be 1
+    And the saved "bilt-palladium-cash" perk count should be 1
+    And the saved "bilt-palladium-annual-cash" perk count should be 0
+
+  Scenario: Palladium opened in 2027 gets the $600 annual Bilt Cash instead of legacy benefits
+    Given I have added the "Bilt Palladium Card" card
+    And the saved "Bilt Palladium Card" card was opened on "2027-01-01"
+    When the app syncs catalog perks
+    Then the saved "bilt-palladium-annual-cash" perk count should be 1
+    And the saved "bilt-palladium-hotel-credit" perk count should be 0
+    And the saved "bilt-palladium-cash" perk count should be 0

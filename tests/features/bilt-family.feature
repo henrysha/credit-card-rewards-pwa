@@ -90,3 +90,24 @@ Feature: Bilt Card 2.0 family
     When the perk clock moves to "2028-07-01T17:00:00Z" without lifecycle cleanup
     And the app refreshes expired perks
     Then the saved "bilt-palladium-annual-cash" perk should be "unused" with period "2028-07-01" to "2029-06-30"
+
+  Scenario: Leap-day anniversary clamps to February 28 and restores February 29
+    Given the perk calendar uses "America/New_York" at "2028-02-29T17:00:00Z"
+    And I have added the "Bilt Palladium Card" card
+    And the saved "Bilt Palladium Card" card was opened on "2028-02-29"
+    When the app syncs catalog perks
+    Then the saved "bilt-palladium-annual-cash" perk should be "unused" with period "2028-02-29" to "2029-02-27"
+    Given the saved "bilt-palladium-annual-cash" perk is marked used
+    When the perk clock moves to "2029-02-28T17:00:00Z" without lifecycle cleanup
+    And the app refreshes expired perks
+    Then the saved "bilt-palladium-annual-cash" perk should be "unused" with period "2029-02-28" to "2030-02-27"
+    When the perk clock moves to "2031-02-28T17:00:00Z" without lifecycle cleanup
+    And the app refreshes expired perks
+    Then the saved "bilt-palladium-annual-cash" perk should be "unused" with period "2031-02-28" to "2032-02-28"
+    Given the saved "bilt-palladium-annual-cash" perk is marked used
+    When the perk clock moves to "2032-02-28T17:00:00Z" without lifecycle cleanup
+    And the app refreshes expired perks
+    Then the saved "bilt-palladium-annual-cash" perk should be "used" with period "2031-02-28" to "2032-02-28"
+    When the perk clock moves to "2032-02-29T17:00:00Z" without lifecycle cleanup
+    And the app refreshes expired perks
+    Then the saved "bilt-palladium-annual-cash" perk should be "unused" with period "2032-02-29" to "2033-02-27"
